@@ -171,6 +171,10 @@ void func_0018306C(ppu_context* ctx)      /* at the start: single pictures. The 
 
 /* ---- the 3D world of the menus ---- */
 
+/* How fast the wheels turn on the vehicle page, turns a second (4CD9B0): the numbers of rows 0 to 21 stand in its code, for the rows of the bosses without wheels it reads 24 zeros that nobody else uses.
+ * So Minion's tires stood still there. Slowly enough that his 24 lugs do not seem to stand or to run backwards at 120 pictures a second. */
+constexpr uint32_t WHEELS_TURN = 0x017DA5B0u; constexpr float TURNS = -2.4f;
+
 LIFTED(003D5BD0);
 void func_003D5BD0(ppu_context* ctx)      /* fills the tables: where each car stands, where from it is seen */
 {
@@ -187,6 +191,7 @@ void func_003D5BD0(ppu_context* ctx)      /* fills the tables: where each car st
             tm_float(PLACE + 0x14u * row + 4u * i, s.place[i]); tm_float(DRIVER + 0xCu * row + 4u * i, s.driver[i]); tm_float(FACE + 0x18u * row + 4u * i, s.driver[i] + before * bigger); }
         if (bigger < .95f) tm_float(FACE + 0x18u * row, tm_float(FACE + 0x18u * row) + .2f);      /* straight away from his face (it looks along -x): so near to a small driver the picture's near limit cut the nose off in the main menu. Tried in the running game */
         tm_float(DRIVER_SIZE + 4u * row, s.driver_size);
+        if (row == 22u || row == 23u) tm_float(WHEELS_TURN + 4u * row, TURNS);
         if (row == tm_newcar_menu_row(TM_MINION_K)) {      /* he stands upright: camera 0 as for the game's car whose driver does */
             copy(0x00F52420u + 0x10u * row, 0x00F52420u + 0x10u * MINION_FACE, 0x10);      /* where the flame of Sweet Tooth's man burns: for the seated ones .35 ft lower, over his face */
             copy(FACE + 0x18u * row, FACE + 0x18u * MINION_FACE, 0x18); const float as = s.driver_size / tm_float(DRIVER_SIZE + 4u * MINION_FACE);
