@@ -32,6 +32,8 @@ static char* ld_wine_text(const char* src, size_t* n, int* clip)
         { "[unroll] for (int y = 0; y < 4; y++) [unroll] for (int x = 0; x < 5; x++) { const int3 q = int3((float2(id) +", "[loop] for (uint at = 0; at < 64; at++) [unroll] for (int y = 0; y < 4; y++) [unroll] for (int x = 0; x < 5; x++) { const int3 q = int3((float2(at & 7, at >> 3) +", 0 },
         { "part[at] = s; GroupMemoryBarrierWithGroupSync(); if (at) return; s = 0; [loop] for (int i = 0; i < 64; i++) s += part[i];", "", 0 },
         { "[unroll] for (int y = 0; y < 8; y++) [unroll] for (int x = 0; x < 12; x++)", "[loop] for (int y = 0; y < 8; y++) [loop] for (int x = 0; x < 12; x++)", 0 },
+        { "for (uint y = 0; y < 64; y++) for (uint x = 0; x < 64; x++)", "[loop] for (uint y = 0; y < 64; y++) [loop] for (uint x = 0; x < 64; x++)", 0 },      /* highest, of the relief: 19 s without it */
+        { "for (int y = 0; y < 11; y++) for (int x = 0; x < 80; x++)", "[loop] for (int y = 0; y < 11; y++) [loop] for (int x = 0; x < 80; x++)", 0 },      /* ps_lum: 3 s, and 11 beside others */
         { "for (uint y = 0; y < 96; y++) for (uint x = 0; x < 96; x++)", "[loop] for (uint y = 0; y < 96; y++) [loop] for (uint x = 0; x < 96; x++)", 0 },
         /* its live part (rsx_evil_live_hlsl.h): this compiler neither reads nor writes a whole structure in a buffer, and writes a number there only by an atomic exchange. So: one field after the other;
          * where a buffer is written, all of it as numbers. The places of the fields are those of Spark, Piece and Cell there. */
@@ -205,11 +207,21 @@ static void ld_wine_note(const void* src, size_t n, const char* name, const D3D_
     if (ms < 0) { FILE* f = fopen(path, "wb"); if (f) { for (const D3D_SHADER_MACRO* d = def; d && d->Name; d++) fprintf(f, "#define %s %s\n", d->Name, d->Definition); fwrite(src, 1, n, f); fclose(f); } }
     else fprintf(stderr, "[hlsl] %ld %s %s %s %08X: %.0f ms%s\n", InterlockedIncrement(&no), name, entry, target, (u32)(h ^ h >> 32), ms, FAILED(hr) ? ", REFUSED" : "");
 }
-/* D3DCompile. */
+/* D3DCompile. Now and then Wine's reads where nothing is (wined3d.dll, with nothing wrong in the text; 12-26: three starts of about thirty that had their shaders to make), and the game was gone in its first
+ * seconds. The same text once more goes well. What the failed one had in memory stays there. */
+static HRESULT ld_wine_d3dcompile(const void* src, size_t n, const char* name, const D3D_SHADER_MACRO* def, ID3DInclude* inc, const char* entry, const char* target, UINT flags, UINT flags2, ID3DBlob** out, ID3DBlob** err)
+{
+    for (int i = 0; i < 4; i++) {
+        if (i) { if (out) *out = NULL; if (err) *err = NULL; Sleep(5); }
+        __try { return D3DCompile(src, n, name, def, inc, entry, target, flags, flags2, out, err); }
+        __except (GetExceptionCode() == EXCEPTION_ACCESS_VIOLATION ? EXCEPTION_EXECUTE_HANDLER : EXCEPTION_CONTINUE_SEARCH) { fprintf(stderr, "[shaders] Wine's compiler fell over with %s, try %d\n", name, i + 1); }
+    }
+    return E_FAIL;
+}
 static HRESULT ld_wine_compile(const void* src, size_t n, const char* name, const D3D_SHADER_MACRO* def, ID3DInclude* inc, const char* entry, const char* target, UINT flags, UINT flags2, ID3DBlob** out, ID3DBlob** err)
 {
     size_t m = n; int clip = 0; char* const t = ld_wine_text(src, &m, &clip); LARGE_INTEGER f, a, b; ld_wine_note(src, n, name, def, entry, target, -1.0, S_OK); QueryPerformanceFrequency(&f); QueryPerformanceCounter(&a);
-    HRESULT hr = D3DCompile(t ? (const void*)t : src, t ? m : n, name, def, inc, entry, target, flags, flags2, out, err); free(t); QueryPerformanceCounter(&b); ld_wine_note(src, n, name, def, entry, target, 1000.0 * (double)(b.QuadPart - a.QuadPart) / (double)f.QuadPart, hr);
+    HRESULT hr = ld_wine_d3dcompile(t ? (const void*)t : src, t ? m : n, name, def, inc, entry, target, flags, flags2, out, err); free(t); QueryPerformanceCounter(&b); ld_wine_note(src, n, name, def, entry, target, 1000.0 * (double)(b.QuadPart - a.QuadPart) / (double)f.QuadPart, hr);
     if (SUCCEEDED(hr) && clip && *out && !ld_wine_clip(out)) { static LONG told; if (!InterlockedExchange(&told, 1)) fprintf(stderr, "[shaders] Wine: a program that cuts at planes was compiled without them\n"); }
     if (SUCCEEDED(hr) && *out && target[0] == 'c' && ld_wine_atomics(out) < 0) { static LONG told; if (!InterlockedExchange(&told, 1)) fprintf(stderr, "[shaders] Wine: a program that counts in buffers could not be put right\n"); }
     return hr;

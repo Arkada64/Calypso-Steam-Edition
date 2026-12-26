@@ -59,13 +59,13 @@ bool hex(View w, uint8_t* to, size_t n)
 bool parse(View l, const std::string& dir, TmDesign& d)      /* <number> <id> <document> <car> <K1> <skin> <K2> <wheel> <look> <NAME> */
 {
     uint32_t n, skin; uint8_t id[16]; d = {}; if (!number(word(l), 1u, 999999999u, n)) return false; const View name = word(l); if (!hex(name, id, 16) || !hex(word(l), id, 16)) return false;
-    if (!number(word(l), 900u, 931u, d.car) || !hex(word(l), d.k1, 3) || !number(word(l), 0u, 11u, skin) || !hex(word(l), d.k2, 3) || !hex(word(l), d.wheel, 3) || !hex(word(l), d.look, 16)) return false;
+    if (!number(word(l), 900u, 899u + TM_DESIGN_CARS, d.car) || !hex(word(l), d.k1, 3) || !number(word(l), 0u, 11u, skin) || !hex(word(l), d.k2, 3) || !hex(word(l), d.wheel, 3) || !hex(word(l), d.look, 16)) return false;
     d.number = (int)n; d.skin = (uint8_t)skin; const size_t a = l.find_first_not_of(' '); if (a != View::npos) l.remove_prefix(a); else l = {};
     for (size_t i = 0; i < l.size() && i < sizeof d.name - 1; i++) { const char c = l[i]; d.name[i] = c >= 'a' && c <= 'z' ? (char)(c - 32) : c < ' ' || c > '~' ? '?' : c; }
     if (!d.name[0]) snprintf(d.name, sizeof d.name, "DESIGN %u", n);
     const std::string b = dir + std::string(name); d.colour = b + "_colour.dds"; d.finish = b + "_finish.dds"; d.cdz = b + ".cdz"; return true;
 }
-bool parse(View l, Choice& c) { uint32_t pad, car, n; if (!number(word(l), 0u, 3u, pad) || !number(word(l), 900u, 931u, car) || !number(word(l), 0u, 999999999u, n) || !word(l).empty()) return false; c = { (int)pad, car, (int)n }; return true; }
+bool parse(View l, Choice& c) { uint32_t pad, car, n; if (!number(word(l), 0u, 3u, pad) || !number(word(l), 900u, 899u + TM_DESIGN_CARS, car) || !number(word(l), 0u, 999999999u, n) || !word(l).empty()) return false; c = { (int)pad, car, (int)n }; return true; }
 View without_mark(View t) { if (t.substr(0, 3) == "\xEF\xBB\xBF") t.remove_prefix(3); return t; }      /* some editors write one in front of UTF-8 */
 
 /* The file `chosen` with our changes in it: every other line stays as it is. A text that is no list of choices: only what can be read as one is kept. */
@@ -142,7 +142,7 @@ struct Store {
         not_before = e ? GetTickCount64() + 30000 : 0;
     }
     static DWORD WINAPI keeper(void* p) { for (Store* s = (Store*)p;;) { WaitForSingleObject(s->wake, 1000); s->write(); s->look(); } }
-    void start() { std::string t; uint32_t v; if (read_file(dir + "last", t, nullptr) == 1) { View r = t, l; if (line(r, l) && number(l, 900u, 999u, v)) last = last_written = v; } look(); }
+    void start() { std::string t; uint32_t v; if (read_file(dir + "last", t, nullptr) == 1) { View r = t, l; if (line(r, l) && number(l, 900u, 899u + TM_DESIGN_CARS, v)) last = last_written = v; } look(); }
 
     /* below: with the lock */
     const TmDesign* find(int design) const { for (size_t i = 0; i < list.size(); i++) if (list[i].number == design) return there[i] ? &list[i] : nullptr; return nullptr; }
@@ -164,7 +164,7 @@ bool tm_design_chose(int seat, uint32_t veh) { Store& s = store(); std::lock_gua
 void tm_design_choose(int seat, uint32_t veh, int design)
 {
     Store& s = store();
-    { std::lock_guard<std::mutex> g(s.lock); const TmDesign* d = design ? s.find(design) : nullptr; if (seat < 0 || seat > 3 || veh < 900u || veh > 931u || (design && !coat_of(design, veh) && (!d || d->car != veh))) return;
+    { std::lock_guard<std::mutex> g(s.lock); const TmDesign* d = design ? s.find(design) : nullptr; if (seat < 0 || seat > 3 || veh < 900u || veh >= 900u + TM_DESIGN_CARS || (design && !coat_of(design, veh) && (!d || d->car != veh))) return;
       if (const Choice* c = s.choice(seat, veh); c && c->design == design) return;
       const Choice n = { seat, veh, design }; const auto m = std::find_if(s.mine.begin(), s.mine.end(), [&](const Choice& x) { return x.car == veh && x.seat == seat; }); if (m == s.mine.end()) s.mine.push_back(n); else *m = n; }
     s.changed++; SetEvent(s.wake);

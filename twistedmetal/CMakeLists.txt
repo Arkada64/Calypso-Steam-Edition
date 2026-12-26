@@ -263,9 +263,12 @@ void tm_game_register_spu(void) { tm_spu_jobs_register(); tm_spu_register_all();
         "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_rate.cpp"       # what the game counts in pictures goes by time (tools/rate_places.txt)
         "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_prompts.cpp"    # button prompts of the controller in use
         "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_newcars.cpp"        # Crazy 8, Yellow Jacket and Twister: who they are
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_doors.cpp"          # doors into the game's code for later cars: each leads to the original until somebody needs it
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_newcars_hatch.cpp"   # Minion's driver in the menus: he stands in the open hatch
         "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_newcars_menu.cpp"   # their places in the menus
         "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_newcars_movie.cpp"  # their names and pictures in the menus' movie
         "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_newcars_special.cpp" # their special attacks
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_newcars_loader.cpp"  # Mr. Slam's boom and bucket
         "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_newcars_sound.cpp"  # their sound
         "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_newcars_crew.cpp"   # the people in them
         "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_newcars_paint.cpp"  # their paint

@@ -1,7 +1,7 @@
 # Credits
 
 *Twisted Metal* (2012) was made by Eat Sleep Play and published by Sony Computer Entertainment. You play it from your own
-disc. The models of the four new cars are in the download, not in this source.
+disc. The models of the six new cars are in the download, not in this source.
 
 ## What Calypso stands on
 

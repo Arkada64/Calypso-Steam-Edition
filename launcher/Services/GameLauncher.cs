@@ -191,10 +191,12 @@ public static class GameLauncher
     /// the game build are missing, and when a folder the game writes to cannot be written. `stop` ends it while the
     /// mods are prepared.
     /// </summary>
-    public static LaunchResult Launch(Settings s, bool dryRun, CancellationToken stop = default)
+    /// <param name="careful">this one start with the smallest demands (StartTrouble.Careful)</param>
+    public static LaunchResult Launch(Settings s, bool dryRun, CancellationToken stop = default, bool careful = false)
     {
         ArgumentNullException.ThrowIfNull(s);
-        var env = BuildEnv(s);
+        Dictionary<string, string> Env() { var e = BuildEnv(s); if (careful) StartTrouble.Careful(e); return e; }
+        var env = Env();
         if (dryRun) return new LaunchResult(false, 0, Problem(env["EXE"], s.Build) ?? Busy(), env);
         EvilHdMaker.Hold();                            // the graphics card is the game's (EvilHdMaker.cs)
         lock (gate)
@@ -210,10 +212,13 @@ public static class GameLauncher
         try
         {
             if (CannotWrite() is { } which) return new LaunchResult(false, 0, which, env, Folder: true);
-            if (s.EvilHd) Directory.CreateDirectory(Paths.EvilHdNew);
+            if (env.ContainsKey("LD_EVIL_HD")) Directory.CreateDirectory(Paths.EvilHdNew);
             // the mods' pictures: with many of them this takes a while, so the lock is free meanwhile
-            Mods.Prepare(PrepareStep(), stop);
-            env = BuildEnv(s);                         // (with what was changed meanwhile)
+            if (!careful) Mods.Prepare(PrepareStep(), stop);
+            env = Env();                               // (with what was changed meanwhile)
+#if LINUX
+            WindowsPart(stop);
+#endif
             EvilHdMaker.Hold();
             var exe = env["EXE"];
             lock (gate)
@@ -224,9 +229,9 @@ public static class GameLauncher
                 pid = Spawn(exe, new[] { exe, Paths.EbootFor(s.Build) }, Paths.RunDir, childEnv, Paths.OutLog, Paths.ErrLog, out process);
                 running = true;
                 runningPid = pid;
-                runningHd = s.EvilHd;
+                runningHd = env.ContainsKey("LD_EVIL_HD"); endedByHim = false; lastEnv = env;
             }
-            Note("play: started " + exe + " (pid " + pid.ToString(CultureInfo.InvariantCulture) + ")");
+            Note("play: started " + exe + " (pid " + pid.ToString(CultureInfo.InvariantCulture) + ")" + (careful ? ", the careful way" : ""));
         }
         catch (OperationCanceledException)
         {
@@ -240,8 +245,38 @@ public static class GameLauncher
         }
         finally { lock (gate) starting = false; }
         Raise(Started, pid);
-        Watch(process, s.EvilHd, childEnv);
+        StartTrouble.Follow(pid);
+        Watch(process, env.ContainsKey("LD_EVIL_HD"), childEnv, careful);
         return new LaunchResult(true, pid, null, env, LittleRoom());
+    }
+
+#if LINUX
+    /// <summary>Wine's folder is made before the first start (and anew for another Wine): the page says so every few seconds, it waits for an answer meanwhile.</summary>
+    static void WindowsPart(CancellationToken stop)
+    {
+        if (Wine.Whole) return;
+        using var tell = new System.Threading.Timer(_ => StartTrouble.Tell("windows"), null, 0, 5000); Wine.Ready(); stop.ThrowIfCancellationRequested();
+    }
+#endif
+
+    static volatile bool endedByHim; static Dictionary<string, string>? lastEnv;
+    /// <summary>His name in the game at the last start.</summary>
+    public static string? PlayedAs => lastEnv is { } e && e.TryGetValue("PS3_NP_ONLINE_ID", out var v) ? v : null;
+    /// <summary>He does not want to wait any longer for a game that shows no window: it goes at once, with what it has started. False: none of ours runs.</summary>
+    public static bool End()
+    {
+        int pid; lock (gate) { if (!running) return false; pid = runningPid; endedByHim = true; }
+        Note("play: ended by the player, it showed no window");
+        try { using var p = System.Diagnostics.Process.GetProcessById(pid); p.Kill(true); return true; }
+        catch (Exception e) when (e is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception or AggregateException) { Note("play: " + e.Message); return false; }
+    }
+
+    /// <summary>For the report: what the last start was told that may matter to a graphics card. No names, no folders.</summary>
+    public static string Choices()
+    {
+        if (lastEnv is not { } env) return "no start yet"; var o = new List<string>();
+        foreach (var k in new[] { "PS3_FULLSCREEN", "PS3_WINDOW", "PS3_REFRESH", "LD_SCALE", "LD_ALLOW_TEARING", "LD_PRESENT_INTERVAL", "LD_FPS_LIMIT", "LD_HDR", "LD_UPSCALER", "LD_FSR", "LD_SHADOW_SCALE", "LD_REFLEX", "TM_WIDE", "LD_CAREFUL", "TM_START_SCREEN" }) if (env.TryGetValue(k, out var v)) o.Add(k + "=" + v);
+        if (env.ContainsKey("LD_EVIL_HD")) o.Add("Evil HD"); if (env.ContainsKey("TM_MODS")) o.Add("mods"); return string.Join(", ", o);
     }
 
     const string Updating = "One moment: Calypso is being updated.", AlreadyRuns = "Twisted Metal is already running. Close it first.", StillMaking = "Evil HD is still making new textures. Play when it is done.";
@@ -479,7 +514,7 @@ public static class GameLauncher
     }
 
     /// <summary>Waits for the game on a background thread; then Exited, then the Evil HD bake when play.bat would run it.</summary>
-    static void Watch(IntPtr process, bool evilHd, Dictionary<string, string> childEnv)
+    static void Watch(IntPtr process, bool evilHd, Dictionary<string, string> childEnv, bool careful)
     {
         var t = new Thread(() =>
         {
@@ -491,7 +526,8 @@ public static class GameLauncher
                 ScreenBack();
                 KeyHelp.Restore();
                 AddLine(Paths.ErrLog, EndLine(code, since.Elapsed));
-                if (Crashed(code) || code == 1 && Stopped())
+                var trouble = StartTrouble.Why(code, since.Elapsed, careful, endedByHim);
+                if (Crashed(code) || trouble != null || code == 1 && Stopped())
                 {
                     KeepCrashLogs();
                     if (!Os.Linux && Crashed(code)) new Thread(() => AskWindows(ofPid)) { IsBackground = true, Name = "Calypso crash report" }.Start();

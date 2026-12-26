@@ -78,6 +78,8 @@ public sealed class Settings
         new("language", VKind.Choice, "auto", Choices: new[] { "auto", "en", "fr", "es" }),
         // online play: the name other players see (made up on the first start), and a server other than Calypso's own
         new("online", VKind.Bool, true),
+        // "Playing Calypso" in the player's own Discord while the game runs (DiscordStatus.cs)
+        new("discordStatus", VKind.Bool, true),
         new("playerName", VKind.Name, ""),
         new("onlineServer", VKind.Host, ""),
         // paint jobs of the other players in a match: "none" = they drive in factory paint
@@ -208,6 +210,7 @@ public sealed class Settings
     public bool Borders => (bool)Value("borders")!;
     public string Balance => (string)Value("balance")!;
     public bool Online => (bool)Value("online")!;
+    public bool Discord => (bool)Value("discordStatus")!;
     /// <summary>The name other players see: 3 to 15 letters, digits, - and _.</summary>
     public string PlayerName => (string)Value("playerName")!;
     /// <summary>host[:port] of the server to play on ("" = <see cref="Paths.OnlineServer"/>).</summary>

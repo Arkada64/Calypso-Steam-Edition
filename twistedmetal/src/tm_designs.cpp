@@ -17,6 +17,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cstdint>
+#include <bitset>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -32,6 +33,7 @@
 #include "rsx_livery.h"
 #include "calypso_designs.h"
 #include "tm_designs.h"
+#include "tm_newcars.h"
 #include "tm_designs_on.h"
 #define OFF(X) if (!tm_designs_on()) { func_##X##_lifted(ctx); drain(ctx); return; }      /* the new paint shop is off: the game's own */
 namespace {
@@ -40,7 +42,7 @@ constexpr uint32_t CLIENTS = 0x01652B28u, CLIENT = 0xE8u, C_TEXT = 0x10u /* "10.
 #ifndef MAX_FILES      /* the test rig builds a small one */
 constexpr int MAX_FILES = 96 /* more than 16 players offer at once: 16 x NS_HAVES */, MAX_CARD = 20 /* of the renderer's 24: 4 are for the players here */;
 #endif
-constexpr uint32_t FIRST = 900u, NEW = 925u, LAST = 931u, DRAGULA = 916u;      /* vehicle types: the first one, the first that is not the game's own, the last a design can be for; one of ours among the game's */
+constexpr uint32_t FIRST = 900u, LAST = FIRST + TM_DESIGN_CARS - 1u;      /* vehicle types a design can be for */
 constexpr int MAX_ASKED = 24 /* different designs of one player at once, then one a minute */; constexpr uint64_t DISK = 256ull << 20;
 
 struct Name { uint8_t b[16]; bool operator==(const Name& o) const { return !memcmp(b, o.b, 16); } };
@@ -66,7 +68,7 @@ std::string brief(const Name& n) { char s[9]; snprintf(s, sizeof s, "%02x%02x%02
 void ip_of(uint16_t p, uint8_t ip[4]) { ip[0] = 10; ip[1] = 77; ip[2] = (uint8_t)(p >> 8); ip[3] = (uint8_t)p; }
 File*  file(const Name& n) { for (int i = 0; i < s_files; i++) if (s_file[i].name == n) return &s_file[i]; return nullptr; }
 Offer* offer(uint16_t ip) { for (Offer& o : s_offer) if (ip && o.ip == ip) return &o; return nullptr; }
-bool a_car(uint32_t veh) { return veh >= FIRST && veh <= LAST && ((veh < NEW && veh != DRAGULA) || tm_newcar_there(veh)); }      /* a new one without its files wears the body of another car here: no design fits */
+bool a_car(uint32_t veh) { return veh >= FIRST && veh <= LAST && (!tm_newcar(veh) || tm_newcar_there(veh)); }      /* a new one without its files wears the body of another car here: no design fits */
 bool hidden(const Name& n) { return std::find(s_hidden.begin(), s_hidden.end(), n) != s_hidden.end(); }
 bool trusted(const Offer* o) { return !o || o->bad < 2; }      /* twice something that was not what he said: no more from him, nor through him */
 bool wanted(const Offer& o, const ns_file& f) { return s_all && !o.hidden && trusted(&o) && !hidden(*(const Name*)f.name); }
@@ -324,12 +326,12 @@ void tm_designs_frame(ppu_context* ctx, uint32_t type)
       if (wake) SetEvent(s_wake_paint); }
     /* Came late, changed, switched off: the car's mark stays, what it stands for changes. Said again every time, not only when it changes: the dressing
      * of a car (tm_designs_car.cpp) says it too, and may have said "none" a moment too early. */
-    static uint32_t cars[16];      /* the vehicle types on which he wore one: the car he drove before can still lie there as a wreck */
+    static std::bitset<TM_DESIGN_CARS> cars[16];      /* the vehicle types on which he wore one: the car he drove before can still lie there as a wreck */
     for (uint32_t p = 0; p < 16u; p++) {      /* the places of a match; 16 = the player's own cars in the menus, never ours */
         const uint32_t e = PLAYERS + PLAYER * p, veh = vm_read32(e + 0x124u), d = shows[p]; const uint64_t is = (uint64_t)veh << 32 | d, was = s_shown[p].exchange(is);
-        if (vm_read8(e + 0x175u) < 4u) { cars[p] = 0; continue; }      /* somebody on this PC: tm_designs_car.cpp binds what he wears */
-        if (off[p]) for (uint32_t v = FIRST; cars[p]; v++, cars[p] >>= 1) if (cars[p] & 1u) rsx_live_draw_livery_bind((int)p, (int)v, 0);
-        if (d) cars[p] |= 1u << (veh - FIRST);
+        if (vm_read8(e + 0x175u) < 4u) { cars[p].reset(); continue; }      /* somebody on this PC: tm_designs_car.cpp binds what he wears */
+        if (off[p] && cars[p].any()) { for (uint32_t v = FIRST; v <= LAST; v++) if (cars[p][v - FIRST]) rsx_live_draw_livery_bind((int)p, (int)v, 0); cars[p].reset(); }
+        if (d && veh - FIRST < TM_DESIGN_CARS) cars[p].set(veh - FIRST);
         if ((!d && !(uint32_t)was) || veh < FIRST || veh > LAST) continue;
         rsx_live_draw_livery_bind((int)p, (int)veh, d); gold(e, !d && vm_read8(e + 0x134u) == 12u); if (is != was) fprintf(stderr, "[design] player %u, car %u: %s\n", p, veh, d ? brief(names[p]).c_str() : "factory paint"); }
     /* The switch was turned while the pause menu of the match is open (PC OPTIONS lies above it): its row comes or goes now, as the game does it in an open menu, 0x467A2C */

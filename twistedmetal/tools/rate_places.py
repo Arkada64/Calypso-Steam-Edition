@@ -23,6 +23,7 @@ HOOK = '        { extern void tm_'         # another group's: belongs to the lin
 BLINK = HOOK + 'ui_blink_clock'         # and this one to the line before it
 TARGET = re.compile(r'\b(?:loc|func)_([0-9A-F]{8})\b')
 NUMBER = re.compile(r'(?<![\w.\[-])-?(?:0x[0-9A-Fa-f]+|\d+)\b')
+LIVE = re.compile(r'\(int32_t\)vm_read32\(0x7F2[0-9A-F]{5}u\)')       # post_lift's numbers that are read while the game runs
 KEPT = re.compile(r'ctx->gpr\[(\d+)\] = _cs_\1;')
 FUSED = '/* CR fusion: '
 
@@ -160,7 +161,7 @@ class Places:
     def fits(self, s, i, code):
         """Is s the line of this instruction? A number in it may be another one (post_lift's `numbers`), a register the function
         restores comes from the lifter's copy, and whether a branch is a goto or leaves the body depends on the body."""
-        return s == code or NUMBER.sub('#', self.lowered(s)) == NUMBER.sub('#', code) or \
+        return s == code or NUMBER.sub('#', self.lowered(LIVE.sub('0', s))) == NUMBER.sub('#', code) or \
             bool(KEPT.fullmatch(s)) and code.startswith(s.split(' = ')[0] + ' = vm_read64(ctx->gpr[1] + ') or \
             i.mnemonic.startswith('b') and (TARGET.findall(s) == TARGET.findall(code) or i.mnemonic == 'bctr' and s.startswith('switch '))
 

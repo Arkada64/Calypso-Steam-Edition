@@ -13,6 +13,7 @@ static class Program
         "  Calypso.exe --dry-run      print what Play would start (program, folder, every variable), then exit (nothing is started)\n" +
         "  Calypso.exe --dry-run --env   only the variables, KEY=VALUE sorted by name (to compare with play.bat's)\n" +
         "  Calypso.exe --dry-run --build ref   as if that build were chosen (rust or ref; not saved)\n" +
+        "  Calypso.exe --dry-run --careful   as the page\u2019s \"careful way\" would start it (Services\\StartTrouble.cs)\n" +
         "  Calypso.exe --mods         list the mods folder (a .zip in it is unpacked), make the PNG textures of those that are on\n" +
         "  Calypso.exe --shot <dir>   save <dir>\\home.png, graphics.png, evilhd.png, controls.png (the pages as drawn,\n" +
         "                             1600 x 1000, sound muted, Play turned off), then exit\n" +
@@ -43,11 +44,12 @@ static class Program
         TaskScheduler.UnobservedTaskException += (_, e) => { Log.Write("unobserved: " + e.Exception); e.SetObserved(); };
 
         string? shotDir = null, buildOverride = null;
-        bool dryRun = false, envOnly = false, mods = false, help = false, badArgs = false, updated = false;
+        bool careful = false, dryRun = false, envOnly = false, mods = false, help = false, badArgs = false, updated = false;
         if (args.Length == 2 && args[0] == "--update-step") { Log.Write("start " + Bridge.Version + " --update-step"); return UpdateStep.Run(args[1]); }      // (UpdateStep.cs: started by the launcher only)
 #if LINUX
         if (LinuxStart.Take(args) is { } code) return code;      // --check, --seed (Linux\LinuxStart.cs)
 #endif
+        if (args.Length == 2 && args[0] == "--discord-status") return DiscordStatus.Test(args[1]);      // for tests
         var devTools = Environment.GetEnvironmentVariable("CALYPSO_DEVTOOLS") == "1";
         for (var i = 0; i < args.Length; i++)
         {
@@ -59,6 +61,7 @@ static class Program
                     break;
                 case "--dry-run": dryRun = true; break;
                 case "--env": envOnly = true; break;
+                case "--careful": careful = true; break;
                 case "--mods": mods = true; break;
                 case "--build":
                     if (i + 1 < args.Length && !args[i + 1].StartsWith("--")) buildOverride = args[++i];
@@ -80,7 +83,7 @@ static class Program
 
         try
         {
-            if (dryRun) return DryRun(envOnly, buildOverride);
+            if (dryRun) return DryRun(envOnly, buildOverride, careful);
             if (mods)
             {
                 foreach (var m in Mods.List()) Console.Out.WriteLine((m.On ? "on   " : "off  ") + m.Name + (m.Name == m.Id ? "" : " [" + m.Id + "]") + ": " + m.Files + " files, " + m.Textures + " textures" + (m.Balance ? ", balance" : ""));
@@ -205,12 +208,12 @@ static class Program
     /// <summary>--dry-run: what the Play button would start with the saved settings (GameLauncher.Describe: program, folder,
     /// every variable, the cleared ones, the after-game step, any problem); --dry-run --env: only the variables, as
     /// KEY=VALUE lines sorted by name. Nothing is started. Exit code 1 when Play would fail.</summary>
-    static int DryRun(bool envOnly, string? buildOverride = null)
+    static int DryRun(bool envOnly, string? buildOverride = null, bool careful = false)
     {
         var s = Settings.Load();
         if (buildOverride != null) { s.AutoSave = false; if (!s.Set("build", buildOverride)) Console.Error.WriteLine("--build: unknown choice '" + buildOverride + "'"); }
         if (s.LastError != null) Log.Write("settings: " + s.LastError);
-        var r = GameLauncher.Launch(s, true);
+        var r = GameLauncher.Launch(s, true, default, careful);
         var o = Console.Out;
         if (envOnly)
         {

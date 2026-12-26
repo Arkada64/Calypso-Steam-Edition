@@ -1,0 +1,7 @@
+/* a start that did not come to a game (trouble.js): the look of the setup's page (install.css, which is always loaded, too) */
+#stage[data-route=trouble] .hero { display: block; opacity: .3; }
+#stage[data-route=trouble] .shade { background: linear-gradient(90deg, rgba(8, 3, 2, .95) 0%, rgba(8, 3, 2, .84) 60%, rgba(8, 3, 2, .4) 100%); }
+#s-trouble.on { display: block; }
+#s-trouble .ins { width: 1240px; top: 190px; }
+#s-trouble .lead { max-width: 900px; }
+#s-trouble .btns { flex-wrap: wrap; }

@@ -87,6 +87,7 @@ pub struct Net {
     busy: Option<usize>,        // whose frames are being read
     came: u64,                  // connections so far
     polled: Instant,
+    shown: Instant,
     ticked: Instant,
     told: (Instant, String),
     grumbles: (Bucket, u32),
@@ -98,7 +99,7 @@ impl Net {
         let now = Instant::now();
         let mut n = Self {
             tcp: vec![], udp: vec![], conns: vec![], free: vec![], of: HashMap::new(), players: Players::new(now)?, version, limits: LIMITS, burst: 0,
-            doors: Doors::new(now), full: None, busy: None, came: 0, polled: now, ticked: now, told: (now, String::new()), grumbles: (Bucket::new(now, 20.0, 0.5), 0),
+            doors: Doors::new(now), full: None, busy: None, came: 0, polled: now, shown: now, ticked: now, told: (now, String::new()), grumbles: (Bucket::new(now, 20.0, 0.5), 0),
         };
         for a in bind { n.listen(*a, port)?; }
         if bind.is_empty() {
@@ -111,6 +112,8 @@ impl Net {
         }
         Ok(n)
     }
+    /// The file with the names of those who are kept out, and the folder for what is known of them: nobody comes in before both were read.
+    pub fn ban(&mut self, file: Option<PathBuf>, keep: Option<PathBuf>) { let b = &mut self.players.banned; (b.file, b.keep) = (file, keep); b.look(Instant::now()); }
     fn listen(&mut self, a: IpAddr, port: u16) -> io::Result<bool> {
         let (t, u) = (TcpListener::bind((a, port))?, UdpSocket::bind((a, port))?);
         t.set_nonblocking(true)?;
@@ -160,6 +163,8 @@ impl Net {
     fn tick(&mut self, now: Instant) {
         self.ticked = now;
         self.players.tick(now);
+        if self.players.banned.look(now) { for id in self.players.unwanted(now) { if let Some(&i) = self.of.get(&id) { self.close(now, i, "is put out"); } } }
+        if now.saturating_duration_since(self.shown) >= Duration::from_secs(2) { self.shown = now; let l = self.players.here(); self.players.banned.tell(l); }
         self.carry_out(now);
         for i in 0..self.conns.len() {
             let Some(c) = &self.conns[i] else { continue };
@@ -260,6 +265,11 @@ impl Net {
             let r = if kind == HELLO { self.players.hello(now, c.from, &mut b, self.version.wanted(now)) } else { Err(E_NO_HELLO.into()) };
             return match r {
                 Ok((id, ack)) => { (c.who, c.heard) = (Some(id), now); self.of.insert(id, i); self.put(now, i, &reply(HELLO_ACK, req, &ack)); }
+                Err(no) if no.0 == E_BANNED => {        // banned.rs says it once: his game tries again and again
+                    self.players.count.refused += 1;
+                    self.put(now, i, &refusal(req, &no));
+                    self.close(now, i, "refused");
+                }
                 Err(no) => {
                     let why = match no.0 { E_VERSION => "another version", E_NAME_TAKEN => "the name is taken", E_LIMIT => "no room", _ => "not our protocol" };
                     let name: String = In(body).take(32).map_or(String::new(), |b| b[16..].iter().take_while(|&&c| c != 0).flat_map(|c| c.escape_ascii()).map(char::from).collect());

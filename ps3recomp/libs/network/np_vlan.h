@@ -25,8 +25,9 @@ extern "C" {
 #endif
 
 int      np_vlan_on(void);                    /* the variable is set; starts the connection the first time */
-enum { NP_VLAN_CONNECTING = 0, NP_VLAN_JOINED = 1, NP_VLAN_WRONG_VERSION = 2, NP_VLAN_NO_SERVER = 3, NP_VLAN_OFF = 4, NP_VLAN_NOT_YET = 5 /* PS3_NET_LAN=none: there is no server to ask */ };
+enum { NP_VLAN_CONNECTING = 0, NP_VLAN_JOINED = 1, NP_VLAN_WRONG_VERSION = 2, NP_VLAN_NO_SERVER = 3, NP_VLAN_OFF = 4, NP_VLAN_NOT_YET = 5 /* PS3_NET_LAN=none: there is no server to ask */, NP_VLAN_BANNED = 6 /* the server keeps this player out: np_vlan_ban */ };
 int      np_vlan_state(void);                 /* JOINED also while the server is away (or has become a newer one), as long as there are connections to other players */
+int      np_vlan_ban(char* why, uint32_t size, uint32_t* left);      /* 1: he is kept out, also while np_vlan_state says JOINED for the match he is in; why (UTF-8 on one line, 641 bytes hold every one, "": none was given) and how many seconds yet, 0: for good. Either may be NULL. Any thread */
 void     np_vlan_keep_off(void);              /* the program does not want this copy to play with others: no connection (state NP_VLAN_OFF) */
 void     np_vlan_ip(uint8_t ip[4], int wait_ms);     /* this player's address; before there is one 10.77.254.1 */
 void     np_vlan_stop(void);                  /* the program ends: tells the other players, closes the router's door (at most 1.5 s). exit() does it by itself */

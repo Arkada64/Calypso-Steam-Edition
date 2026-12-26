@@ -20,8 +20,8 @@ namespace {
 constexpr uint32_t PLAYERS = 0x01695380u, PLAYER = 0x200u, CARS = 0x012BB0F0u;      /* the 16 places of a match; their cars, by [record+0x169] */
 constexpr uint32_t R_CAR = 0x124u, R_LOOK = 0x128u, R_SEAT = 0x175u;                /* in a record: car, the four words of its look, pad on this PC (above 3: bot, or a player elsewhere) */
 constexpr uint32_t FRONT_END = 0x00F52408u, PAINTER = 0x00FD6E50u, PAINTED = PAINTER + 0x528u;                  /* not 0: the menus with their cars are there; 1: no paint is being mixed */
-constexpr uint32_t ROWS = 25u, ALL_ROWS = 32u;                                      /* the menu cars 900 + row; from 925 on, and 916, the new ones, whose looks are not in the game's tables */
-constexpr uint32_t BODY = 0x017B9AECu, BODY_OF_PAD = 0x017B9B50u, KIND = 0x017B9B60u, TRAILER = 0x017B9BC4u, RIMS = 0x017B9980u, SKINS = 0x017B99E4u;      /* RIMS, SKINS: what 3D354C has ordered last */
+constexpr uint32_t ROWS = 25u, ALL_ROWS = TM_DESIGN_CARS;                                      /* the menu cars 900 + row; from 925 on, and 916 and 906, the new ones, whose looks are not in the game's tables */
+constexpr uint32_t BODY = 0x017B9AECu, BODY_OF_PAD = 0x017B9B50u, KIND = 0x017B9B60u, TRAILER = 0x017B9BC4u, RIMS = TM_ROW_RIMS, SKINS = TM_ROW_SKINS;      /* RIMS, SKINS: what 3D354C has ordered last */
 constexpr uint32_t PROFILE = 0x011F83B8u, GOLDEN = 12u; constexpr int IN_THE_MENUS = 16;
 
 struct Worn { uint32_t tex, design; };
@@ -111,7 +111,7 @@ bool follow(ppu_context* ctx, uint32_t i, uint32_t car)
 }
 
 /* ---- the menus ---- */
-uint32_t stand(uint32_t row) { const uint32_t k = tm_newcar_k(900u + row); return row < ROWS ? row : k < TM_NEWCARS ? tm_newcar_menu_row(k) : ALL_ROWS; }      /* the new cars stand in the places of three that have none (tm_newcars_paint.cpp) */
+uint32_t stand(uint32_t row) { const uint32_t k = tm_newcar_k(900u + row); return k != ~0u ? std::min(tm_newcar_show(k), ALL_ROWS) : row < ROWS ? row : ALL_ROWS; }      /* the new cars stand in places the game left empty; one without a place: his lender's model stands there, which is not to be painted for him */
 uint32_t body(uint32_t row) { const uint32_t p = stand(row); return p < ROWS ? vm_read32(BODY + 4u * p) : 0; }
 /* everything with this car's picture: the row's own body (pad 4), those of the split screen, the trailers of 909 (their bit "drawn" is always set) */
 template <class F> void each_body(uint32_t row, bool trailers, F what)

@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstdint>
 #include "../../ps3recomp/libs/input/pad_ps.h"
+#include "tm_newcars_list.h"
 
 struct ppu_context;
 void tm_pad_feel_frame(ppu_context* ctx);      // every picture of a running match, on the game's thread
@@ -20,7 +21,7 @@ struct Now {
     double t = 0;                              // seconds
     Role left = NOTHING, right = NOTHING;
     bool plays = true;                         // no page is before him
-    uint32_t car = 0;                          // 900..927 (916 is the Dragula)
+    uint32_t car = 0;                          // 900..927 (916 is the Dragula, 906 Mr. Slam)
     double health = 100;                       // percent
     bool wrecked = false, turbo = false;
     bool gun_shot = false; double gun_gap = 0; // the gun or side arm fired since the last picture; seconds until its next shot
@@ -42,13 +43,9 @@ constexpr Own OWN[] = {
     { 905, 12, { 255, 90, 0 }, { 255, 20, 0 } },        // Sweet Tooth: fire
     { 912, 30, { 0, 0, 255 }, { 255, 0, 0 } },          // Outlaw: police
     { 917, 14, { 255, 255, 255 }, { 255, 0, 0 } },      // Meat Wagon: ambulance
-    { 919, 16, { 130, 0, 255 }, { 40, 0, 120 } },       // Shadow
-    { 925, 50, { 120, 170, 255 }, { 255, 255, 255 } },  // Crazy 8: electricity
-    { 926, 18, { 255, 190, 0 }, { 255, 90, 0 } },       // Yellow Jacket
-    { 927, 10, { 90, 140, 170 }, { 200, 220, 230 } },   // Twister: the storm
-    { 916, 20, { 255, 70, 60 }, { 255, 150, 30 } } };   // Dragula: the light red skull, the fire of the turbine
+    { 919, 16, { 130, 0, 255 }, { 40, 0, 120 } } };     // Shadow. The added cars: tm_newcars_list.h
 constexpr Own ANY = { 0, 20, { 255, 130, 0 }, { 255, 40, 0 } };
-inline const Own& own(uint32_t car) { for (const Own& o : OWN) if (o.car == car) return o; return ANY; }
+inline Own own(uint32_t car) { for (const Own& o : OWN) if (o.car == car) return o; for (const TmNewCarEntry& e : k_newcar_list) if (e.number == car) return { car, e.pad.hz, { e.pad.a[0], e.pad.a[1], e.pad.a[2] }, { e.pad.b[0], e.pad.b[1], e.pad.b[2] } }; return ANY; }
 
 // One player, over the time.
 struct Player {
@@ -82,7 +79,7 @@ struct Player {
         const auto turn = [&](double hz) { return std::fmod(n.t * hz, 1.0) < .5; };
         if (n.wrecked) return { 40, 0, 0 };
         if (n.t - flash_at < .12) return { 255, 255, 255 };
-        if (n.t - special_at < 1.6) { const Own& o = own(n.car); return turn(2.5) ? o.a : o.b; }
+        if (n.t - special_at < 1.6) { const Own o = own(n.car); return turn(2.5) ? o.a : o.b; }
         if (n.health < 20) return turn(1.5) ? Rgb{ 255, 0, 0 } : Rgb{ 60, 0, 0 };      // the last fifth, in every kind of match
         if (n.side == 0) return { 0, 50, 255 };
         if (n.side == 1) return { 255, 90, 0 };

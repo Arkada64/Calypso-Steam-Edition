@@ -81,7 +81,7 @@ public static class CarMesh
     /// <summary>The new cars of this port, each in a folder of its own under newcars\ that is laid out like USRDIR: name on the page, class number in its file (the disc's car it is built on), name of its folder and files.</summary>
     public static readonly IReadOnlyDictionary<string, (int Class, string File)> NewCars = new Dictionary<string, (int, string)>
     {
-        ["crazy8"] = (914, "crazy8"), ["yellowjacket"] = (910, "yjacket"), ["twister"] = (901, "twister"), ["dragula"] = (910, "dragula"),
+        ["crazy8"] = (914, "crazy8"), ["yellowjacket"] = (910, "yjacket"), ["twister"] = (901, "twister"), ["dragula"] = (910, "dragula"), ["mrslam"] = (910, "mrslam"), ["minion"] = (910, "minion"),
     };
 
     const string SkinLetters = "abcduigh";

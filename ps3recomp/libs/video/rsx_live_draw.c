@@ -104,8 +104,15 @@ int  rsx_live_draw_played(void) { return 0; }
 int  rsx_live_draw_tm_gpufx(void) { return 0; }
 void rsx_live_draw_storms_prepare(void) {}
 int  rsx_live_draw_storms(uint32_t f, const rsx_storm* s, int n) { (void)f; (void)s; (void)n; return 0; }
+void rsx_live_draw_quakes_prepare(void) {}
+int  rsx_live_draw_quakes(uint32_t f, const rsx_blow* b, int n, const rsx_crack* c, int m) { (void)f; (void)b; (void)n; (void)c; (void)m; return 0; }
 void rsx_live_draw_skulls_prepare(void) {}
 int  rsx_live_draw_skulls(uint32_t f, const rsx_skull* s, int n, const rsx_jet* j, int m) { (void)f; (void)s; (void)n; (void)j; (void)m; return 0; }
+void rsx_live_draw_riders_prepare(void) {}
+void rsx_live_draw_marks_prepare(void) {}
+int  rsx_live_draw_riders(uint32_t f, const rsx_rider* r, int n, const rsx_muzzle* z, int m, const rsx_hit* h, int k, const rsx_hoof* p, int np) { (void)f; (void)r; (void)n; (void)z; (void)m; (void)h; (void)k; (void)p; (void)np; return 0; }
+int  rsx_live_draw_marks(uint32_t f, const rsx_mark* m, int n) { (void)f; (void)m; (void)n; return 0; }
+void rsx_live_draw_followed(uint32_t f, const rsx_followed* v, int n) { (void)f; (void)v; (void)n; }
 void rsx_live_draw_present_rgba(const uint8_t* r, u32 w, u32 h) { (void)r; (void)w; (void)h; }
 u32  rsx_live_draw_get_frames(void) { return 0; }
 void* rsx_live_draw_get_present_thread_handle(void) { return NULL; }
@@ -3014,7 +3021,7 @@ static void ld_replay_apply_pending(void)
 #define LD_GP_SETS 4u
 static struct { int on; ID3D12QueryHeap* heap; ID3D12Resource* rb; const u64* map; double hz; u32 tag[LD_GP_SETS][LD_GP_N], n[LD_GP_SETS], set, last;
                 struct { u32 tag, n; double ms, worst, least; } sum[256]; u32 n_sum, frames; double all, all_worst, all_least;
-                float storm[240]; u32 n_storm; float skull[240]; u32 n_skull; } g_gp = { -1 };      /* storm, skull: all of its own passes together, frame by frame (rsx_storm.h, rsx_skull.h) */
+                float storm[240]; u32 n_storm; float skull[240]; u32 n_skull; float quake[240]; u32 n_quake; float riders[240]; u32 n_riders; float marks[240]; u32 n_marks; } g_gp = { -1 };      /* storm, skull, quake: all of its own passes together, frame by frame (rsx_storm.h, rsx_skull.h, rsx_quake.h) */
 static int g_gp_by_program;
 /* n = 0: a time stamp at i; otherwise the n from i on are read back, once a frame (behind every single stamp it cost more than it measured) */
 static void ld_gp_stamp(ID3D12GraphicsCommandList* l, u32 i, u32 n)
@@ -3088,9 +3095,9 @@ static void ld_gp_frame(void)       /* at a present, before the frame's last sub
             if (t[i + 1u] > t[i]) by[k] += (double)(t[i + 1u] - t[i]) * 1000.0 / g_gp.hz;
             g_gp.sum[k].n++;
         }
-        double storm = 0, skull = 0; for (u32 k = 0; k < g_gp.n_sum; k++) { g_gp.sum[k].ms += by[k]; if (by[k] > g_gp.sum[k].worst) g_gp.sum[k].worst = by[k]; if (by[k] > 0.0 && (g_gp.sum[k].least == 0.0 || by[k] < g_gp.sum[k].least)) g_gp.sum[k].least = by[k]; if ((g_gp.sum[k].tag & 0xFFFFFFF0u) == 0xE0000040u) storm += by[k]; if (g_gp.sum[k].tag >= 0xE0000050u && g_gp.sum[k].tag < 0xE0000070u) skull += by[k]; }
+        double storm = 0, skull = 0, quake = 0, riders = 0, marks = 0; for (u32 k = 0; k < g_gp.n_sum; k++) { g_gp.sum[k].ms += by[k]; if (by[k] > g_gp.sum[k].worst) g_gp.sum[k].worst = by[k]; if (by[k] > 0.0 && (g_gp.sum[k].least == 0.0 || by[k] < g_gp.sum[k].least)) g_gp.sum[k].least = by[k]; if ((g_gp.sum[k].tag & 0xFFFFFFF0u) == 0xE0000040u) storm += by[k]; if (g_gp.sum[k].tag >= 0xE0000050u && g_gp.sum[k].tag < 0xE0000070u) skull += by[k]; if (g_gp.sum[k].tag >= 0xE0000070u && g_gp.sum[k].tag < 0xE0000080u) quake += by[k]; if ((g_gp.sum[k].tag & 0xFFFFFFF0u) == 0xE0000080u) riders += by[k]; if ((g_gp.sum[k].tag & 0xFFFFFFF0u) == 0xE0000090u) marks += by[k]; }
         ev_cost(by, all);
-        if (storm > 0) g_gp.storm[g_gp.n_storm++ % 240u] = (float)storm; if (skull > 0) g_gp.skull[g_gp.n_skull++ % 240u] = (float)skull;
+        if (storm > 0) g_gp.storm[g_gp.n_storm++ % 240u] = (float)storm; if (skull > 0) g_gp.skull[g_gp.n_skull++ % 240u] = (float)skull; if (quake > 0) g_gp.quake[g_gp.n_quake++ % 240u] = (float)quake; if (riders > 0) g_gp.riders[g_gp.n_riders++ % 240u] = (float)riders; if (marks > 0) g_gp.marks[g_gp.n_marks++ % 240u] = (float)marks;
         g_gp.all += all; if (all > g_gp.all_worst) g_gp.all_worst = all; if (!g_gp.frames || all < g_gp.all_least) g_gp.all_least = all; g_gp.frames++;
     }
     g_gp.n[g_gp.set] = 0;
@@ -8132,10 +8139,12 @@ static HRESULT ld_tm_post_entry(const char* entry, const char* target, int hdr, 
 }
 static HRESULT ld_tm_post_shader(int i, int hdr, ID3DBlob** out, ID3DBlob** err) { return ld_tm_post_entry(g_tmfx_entry[i], i < TMFX_NPSO ? "ps_5_0" : "vs_5_0", hdr, out, err); }
 /* Our own passes' shaders for the settings of this run, by number, so that the preparation can compile them side by side (rsx_prepare.h): S_FALSE = no more. */
-enum { LD_HDR_SHADERS = 5, LD_STORM_SHADERS = 9, LD_SKULL_SHADERS = 25 };
+enum { LD_HDR_SHADERS = 5, LD_STORM_SHADERS = 9, LD_SKULL_SHADERS = 25, LD_QUAKE_SHADERS = 17, LD_HELL_SHADERS = 38 };
 static HRESULT ld_hdr_shader(int i, ID3DBlob** out, ID3DBlob** err);      /* rsx_hdr.h */
 static HRESULT ld_storm_shader(int i, ID3DBlob** out, ID3DBlob** err);    /* rsx_storm.h */
 static HRESULT ld_skull_shader(int i, ID3DBlob** out, ID3DBlob** err);    /* rsx_skull.h */
+static HRESULT ld_quake_shader(int i, ID3DBlob** out, ID3DBlob** err);    /* rsx_quake.h */
+static HRESULT ld_hell_shader(int i, ID3DBlob** out, ID3DBlob** err);     /* rsx_riders.h, rsx_mark.h */
 static HRESULT ev_own_shader(int i, ID3DBlob** out, ID3DBlob** err);      /* rsx_evil_parts.h */
 static HRESULT ld_own_shader(int i, ID3DBlob** out, ID3DBlob** err)
 {
@@ -8144,9 +8153,9 @@ static HRESULT ld_own_shader(int i, ID3DBlob** out, ID3DBlob** err)
     if (i < n) return ld_compile(g_present_hlsl, sizeof(g_present_hlsl) - 1u, "present", NULL, NULL, present[i], i ? "ps_5_0" : "vs_5_0", 0, 0, out, err);
     i -= n; if (i < LD_HDR_SHADERS) return ld_hdr_shader(i, out, err);
     i -= LD_HDR_SHADERS; if (!e || !atoi(e)) return S_FALSE;
-    if (i > TMFX_NPSO + 2) {      /* the storm's and the skull's (none with LD_STORM=0, LD_SKULL=0), then those of the parts of Evil HD */
-        i -= TMFX_NPSO + 3; const char *const st = getenv("LD_STORM"), *const sk = getenv("LD_SKULL"); const int ns = st && *st == '0' ? 0 : LD_STORM_SHADERS, nk = sk && *sk == '0' ? 0 : LD_SKULL_SHADERS;
-        return i < ns ? ld_storm_shader(i, out, err) : i < ns + nk ? ld_skull_shader(i - ns, out, err) : ev_own_shader(i - ns - nk, out, err);
+    if (i > TMFX_NPSO + 2) {      /* the storm's, the skull's and those of the broken road (none with LD_STORM=0, LD_SKULL=0, LD_QUAKE=0), then those of the parts of Evil HD */
+        i -= TMFX_NPSO + 3; const char *const st = getenv("LD_STORM"), *const sk = getenv("LD_SKULL"), *const qk = getenv("LD_QUAKE"); const int ns = st && *st == '0' ? 0 : LD_STORM_SHADERS, nk = sk && *sk == '0' ? 0 : LD_SKULL_SHADERS, nq = qk && *qk == '0' ? 0 : LD_QUAKE_SHADERS; const char *const ri = getenv("LD_RIDERS"), *const mk = getenv("LD_MARK"); const int nh = ri && *ri == '0' && mk && *mk == '0' ? 0 : LD_HELL_SHADERS;
+        return i < ns ? ld_storm_shader(i, out, err) : i < ns + nk ? ld_skull_shader(i - ns, out, err) : i < ns + nk + nq ? ld_quake_shader(i - ns - nk, out, err) : i < ns + nk + nq + nh ? ld_hell_shader(i - ns - nk - nq, out, err) : ev_own_shader(i - ns - nk - nq - nh, out, err);
     }
     return i <= TMFX_NPSO ? ld_tm_post_shader(i, 0, out, err) : ld_tm_post_shader(i == TMFX_NPSO + 1 ? TMFX_FINAL : TMFX_NPSO, 1, out, err);
 }
@@ -8611,6 +8620,9 @@ static float ld_tm_blur_time(void)
 }
 #include "rsx_storm.h"
 #include "rsx_skull.h"
+#include "rsx_quake.h"
+#include "rsx_riders.h"
+#include "rsx_mark.h"
 static int ld_tm_post_views(const ld_tm_view* view, u32 nv);
 static int ld_tm_post(void)
 {
@@ -8845,7 +8857,10 @@ static int ld_tm_post_views(const ld_tm_view* view, u32 nv)
     }
     if (evil) ev_post(EV_SCENE_, tmfx.t[scene_t]);
     if (zd && zb_ok && !ao_view && g_storm.state == 2) ld_storm_draw(scene_t, (u32)(zd - g.zdepths), view, nv, SSc, g_ups_on && ptex);
+    if (zd && zb_ok && !ao_view && quake_there()) ld_quake_draw(scene_t, (u32)(zd - g.zdepths), view, nv, SSc, g_ups_on && ptex);
+    if (zd && zb_ok && !ao_view && marks_there()) ld_marks_draw(scene_t, (u32)(zd - g.zdepths), view, nv, SSc, g_ups_on && ptex);
     if (zd && zb_ok && !ao_view && skull_there()) ld_skull_draw(scene_t, (u32)(zd - g.zdepths), view, nv, SSc, g_ups_on && ptex);
+    if (zd && zb_ok && !ao_view && riders_there()) ld_riders_draw(scene_t, (u32)(zd - g.zdepths), view, nv, SSc, g_ups_on && ptex);
     ID3D12Resource* light = tmfx.t[scene_t];
     if (g_ups_on) ups_exposure(c[0][16]);
     if (g_ups_on) { ID3D12Resource* const up = ups_picture(g.list, light, zd ? zd->tex : NULL); if (up) light = up; }
@@ -21637,6 +21652,9 @@ static const char* ld_pass_name(const ID3D12PipelineState* p)
     if (p == tmfx.pso[TMFX_FINAL_HDR]) return "ps_final (HDR)"; if (p == tmfx.two || p == tmfx.step_two) return "ps_comp_cover";
     for (int i = 0; i < STORM_PSOS; i++) if (p == g_storm.pso[i]) { snprintf(s, sizeof s, "storm %d", i); return s; }
     for (int i = 0; i < SKD_PSOS; i++) if (p == g_skull.pso[i]) { snprintf(s, sizeof s, "skull %d", i); return s; }
+    for (int i = 0; i < QKD_PSOS; i++) if (p == g_quake.pso[i]) { snprintf(s, sizeof s, "quake %d", i); return s; }
+    for (int i = 0; i < RDD_PSOS; i++) if (p == g_hell.riders[i]) { snprintf(s, sizeof s, "riders %d", i); return s; }
+    for (int i = 0; i < MKD_PSOS; i++) if (p == g_hell.marks[i]) { snprintf(s, sizeof s, "mark %d", i); return s; }
     for (int i = 0; i < 4; i++) if (p == g_sblit_pso[i].pso) return "ld_scaled_blit";
     for (int i = 0; i < 3; i++) if (p == g_lay_pipe.pso[i]) return "window layers"; else if (p == g_perf.pso[i]) return "performance display";
     return p == g_ovl_gpu.pso ? "overlay" : p == g_late.pso ? "late depth" : NULL;

@@ -1,4 +1,4 @@
-# calypso-server on the box, see README.md. It has one port (TCP and UDP), one file to read and no rights.
+# calypso-server on the box, see README.md. It has one port (TCP and UDP), two files to read, one folder to write and no rights.
 name: calypso-server
 services:
   server:
@@ -7,12 +7,14 @@ services:
     build:
       context: ..
       dockerfile: ${CALYPSO_DOCKERFILE:-deploy/Dockerfile}
-    command: ["--port", "36100", "--version-file", "/etc/calypso/version"]
+    command: ["--port", "36100", "--version-file", "/etc/calypso/version", "--banned-file", "/etc/calypso/banned", "--keep", "/keep"]
     # It tells the players each other's addresses, so it has to see the real ones. Through Docker's own network it can see an address of Docker's instead (IPv6).
     network_mode: host
     volumes:
       # The directory, not the file: a single file that is replaced (editors do that) would stay the old one in here.
       - ./etc:/etc/calypso:ro
+      # the only thing it writes: what is known of the banned, and who is on. The folder is 65534's (README.md, step 3)
+      - ./keep:/keep
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]

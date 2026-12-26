@@ -24,6 +24,7 @@ uint64_t ppu_timebase_now(void) { static uint64_t t = 1; return t = t * 11035152
 static void stand_in(uint32_t at, ppu_context* c);
 void tm_score_bot(ppu_context*); void tm_score_bot_list(ppu_context*); void tm_score_bot_lives(ppu_context*); void tm_bots_frame(ppu_context*, uint32_t); void tm_bot_car(ppu_context*);
 #include "ours.inc"
+uint32_t tm_newcars_n = 0; uint32_t tm_newcar_type(uint32_t) { return 0; }
 const TmNewCar* tm_newcar(uint32_t) { return nullptr; }
 bool tm_newcar_there(uint32_t) { return false; }
 int tm_balance_room() { return 0; }

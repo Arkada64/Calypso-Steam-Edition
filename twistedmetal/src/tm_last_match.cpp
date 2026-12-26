@@ -8,6 +8,7 @@
  * The picture never shows a menu, the title's or ours: none is asked for while one is open, the last one before stays.
  * The place is the title's: 475298 puts everybody in order by the score of the table, so in a match that ends with one's own car (the challenge) the best of
  * the table can have lost. Such a place says nothing to a reader and is left out (ended); result and place in the file never speak against each other.
+ * last_match\now.json says what is played this moment, for the player's status in Discord (launcher\Services\DiscordStatus.cs): menus or match, its kind, the map, the car.
  * In the match this costs a look at the title's table twice a second and, every ten seconds, one small copy by the graphics card
  * (rsx_small_picture.h). The files are written by a thread of their own. TM_LAST_MATCH=0 turns all of it off.
  */
@@ -107,13 +108,13 @@ void look(Frame& f, Match& m)
     const uint32_t rec = vm_read32(p + 0x104u); uint32_t type = rec > 0x10000u ? vm_read32(rec + 0x68u) : 0; if (type < 900u || type > 931u) type = vm_read32(p + 0x138u);
     /* The car he drives: the scene that unlocks a car gives him that one, and it stays his behind the page of the results (LEVEL_IS 5: a scene, 3: decided, 2: it is played, and again
      * after the scene). A car that is his since a scene is not one he drove; one from a garage is. */
-    if (!room && type >= 900u && type <= 931u) {
+    if (!room && type >= 900u && type <= 1027u) {
         const uint32_t level = vm_read32(LEVEL);
         if (level && vm_read32(level + LEVEL_IS) == 2u) {
             if (s_scene) { s_scene = false; if (s_drove && type != s_drove) s_shown = type; }
             if (type == s_shown) type = 0; else { s_drove = type; s_shown = 0; } }
         else if (!m.car.empty()) type = 0; }
-    if (type >= 900u && type <= 931u) if (const std::string s = named(f, type + 100u); !s.empty()) m.car = s;
+    if (type >= 900u && type <= 1027u) if (const std::string s = named(f, type + 100u); !s.empty()) m.car = s;
     const int at = place_of(p); if (at < 0 || (uint32_t)at >= vm_read32(ROW_COUNT)) return;
     const uint32_t row = ROWS + ROW * (uint32_t)at; m.score = (int32_t)vm_read32(row + 0x0Cu); m.kills = vm_read16(row + 0x10u); m.deaths = vm_read16(row + 0x12u);
     if (m.endurance) if (const uint32_t level = vm_read32(LEVEL)) m.kills = (int)vm_read32(level + ENDURANCE_KILLS);
@@ -168,6 +169,14 @@ void write(const Match& m, time_t at)
     fprintf(stderr, "[last-match] %s: %s, %s, %s, %d kills, place %d of %d, %s%s\n", m.result.c_str(), m.mode.c_str(), m.map.c_str(), m.car.c_str(), m.mode == "story" ? 0 : m.kills, m.place, m.of,
         m.finish > 0 ? (std::to_string(m.finish) + " s, ").c_str() : "", ok ? "written" : "NOT written"); fflush(stderr);
 }
+/* What is played now; written when it changes, by a thread of its own. */
+std::mutex s_now_file; std::string s_now_text;
+void now_is(const char* where, const Match& m)
+{
+    std::string s = "{\n"; text(s, "where", where); text(s, "mode", m.mode); text(s, "map", m.map); text(s, "car", m.car); s.resize(s.size() - 2); s += "\n}\n";
+    { std::lock_guard<std::mutex> g(s_now_file); if (s == s_now_text) return; s_now_text = s; }
+    std::thread([] { std::lock_guard<std::mutex> g(s_now_file); const std::string dir = tm_root() + "last_match\\"; CreateDirectoryA(dir.c_str(), nullptr); put_file(dir + "now.json", { { s_now_text.data(), s_now_text.size() } }); }).detach();
+}
 void write_job() { Job j; { std::lock_guard<std::mutex> g(s_mx); j = std::move(s_job); s_job = Job(); } if (j.there) write(j.m, j.at); }
 void writer() { for (;;) { { std::unique_lock<std::mutex> g(s_mx); s_wake.wait(g, [] { return s_job.there; }); } std::lock_guard<std::mutex> f(s_files); write_job(); } }
 void give() { s_job.there = true; s_job.m = s_now; s_job.at = time(nullptr); s_since = 0; if (!s_writer) { s_writer = true; std::thread(writer).detach(); } s_wake.notify_one(); }      /* with s_mx held */
@@ -176,6 +185,7 @@ extern "C" void ps3_at_leave(void (*fn)(void));
 /* The window is closed or the game ended in the middle of a match. Every way out goes through ps3_host_leave(). */
 void at_exit() { { std::lock_guard<std::mutex> g(s_mx); if (s_state == PLAYED) { s_writer = true; left(); } } std::unique_lock<std::mutex> f(s_files, std::defer_lock); for (int i = 0; i < 100 && !f.try_lock(); i++) Sleep(20); if (f.owns_lock()) write_job(); }
 #else
+void now_is(const char*, const Match&) {}
 void give() {}
 void left() {}
 void at_exit() {}
@@ -197,10 +207,10 @@ void tm_last_match_world(const char* next)
 {
     if (!on()) return;
     std::lock_guard<std::mutex> g(s_mx);
-    if (!strcmp(next, "menus")) { left(); if (s_state == PLAYED) s_state = LOADED; }
+    if (!strcmp(next, "menus")) { now_is("menus", Match()); left(); if (s_state == PLAYED) s_state = LOADED; }
     else if (!strcmp(next, "match")) {
         static bool once; if (!once) { once = true; ps3_at_leave(at_exit); }
-        s_now = Match(); s_state = LOADED; s_since = 0; s_drove = s_shown = 0; s_scene = false;
+        s_now = Match(); now_is("match", s_now); s_state = LOADED; s_since = 0; s_drove = s_shown = 0; s_scene = false;
         rsx_live_draw_small_picture_forget(); rsx_live_draw_small_picture();      /* of the loading picture: what it needs is made now, not in the match */
     }
 }
@@ -209,7 +219,8 @@ void tm_last_match_frame(ppu_context* ctx)      /* every frame of a match, also 
 {
     if (!on()) return;
     static ULONGLONG last, looked_at, pictured; const ULONGLONG now = GetTickCount64(); const double step = now - last < 250u ? (double)(now - last) * 0.001 : 0.0; last = now;
-    const uint32_t level = vm_read32(LEVEL); if (!level || vm_read32(GAME) == 6u) return;      /* no training */
+    const uint32_t level = vm_read32(LEVEL); if (!level) return;
+    if (vm_read32(GAME) == 6u) { static ULONGLONG said; if (now - said > 2000u) { said = now; Match m; m.mode = "training"; now_is("match", m); } return; }      /* no training */
     if (vm_read32(level + LEVEL_IS) == 5u) s_scene = true;
     static ULONGLONG menu_at; if (tm_match_menu()) { menu_at = now; if (now - pictured < 1000u) pictured = 0; }      /* the one just asked for may have been taken back: again after the menu */
     if (tm_match_halted()) return;
@@ -221,7 +232,7 @@ void tm_last_match_frame(ppu_context* ctx)      /* every frame of a match, also 
     if (now - pictured >= PICTURE_EVERY && now - menu_at >= 600u) { pictured = now; rsx_live_draw_small_picture(); }
     if (now - looked_at < LOOK_EVERY) return;
     looked_at = now; Match m; { std::lock_guard<std::mutex> g(s_mx); m = s_now; } { Frame f(ctx); look(f, m); }
-    std::lock_guard<std::mutex> g(s_mx); if (s_state == PLAYED) { m.seconds = s_now.seconds; s_now = m; }
+    std::lock_guard<std::mutex> g(s_mx); if (s_state == PLAYED) { m.seconds = s_now.seconds; s_now = m; now_is("match", m); }
 }
 
 /* ---- the results pages of the title --------------------------------------------------------------------------------------- */

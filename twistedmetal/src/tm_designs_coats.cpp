@@ -27,7 +27,7 @@ const Coat COATS[] = {
     { "BAD BLOOD", false, 0xb30f1e, 0xa01a78, 0xf0b02e }, { "GHOUL", false, 0xb8b51c, 0x1c8f3c, 0x0d4fb0 }, { "COTTON CANDY", false, 0xe0368c, 0x8a4be0, 0x22b8d8 }, { "DEAD SEA", false, 0x0d7f86, 0x1b3fc4, 0xa12bd0 },
     { "BONE", true, 0xefe9df, 0xe0a83a, 0xe0a83a }, { "GHOST", true, 0xeef1f4, 0x4a9dff, 0x4a9dff }, { "BLACK ICE", true, 0x0b0d12, 0x2f8cff, 0x2f8cff }, { "ROSE", true, 0x7d0f2a, 0xff6ab0, 0xff6ab0 },
     { "VENOM", true, 0x0f3d1c, 0xb6f03c, 0xb6f03c }, { "BRUISE", true, 0x2a1550, 0xe05ad0, 0xe05ad0 }, { "EMBER", true, 0x3a0b06, 0xff8a2a, 0xff8a2a }, { "TIDE", true, 0x0d3b66, 0x4ff0d8, 0x4ff0d8 } };
-constexpr int N = (int)(sizeof COATS / sizeof *COATS); constexpr uint32_t ROWS = 32u;
+constexpr int N = (int)(sizeof COATS / sizeof *COATS); constexpr uint32_t ROWS = TM_DESIGN_CARS;
 /* the disc's cars that take paint: 900 + row, folder under cars/, how their files begin */
 const struct { uint8_t row; const char *folder, *pre; } DISC[] = { { 0, "cab", "cab" }, { 1, "crimson", "crm" }, { 2, "grim", "grm" }, { 4, "tankcar", "tnk" }, { 5, "sweet", "swt" }, { 8, "towtruck", "tow" }, { 9, "semi", "sem" }, { 10, "muscle", "mus" },
     { 12, "suv", "suv" }, { 13, "teranova", "ter" }, { 14, "classic", "cls" }, { 15, "esport", "esp" }, { 17, "ambu", "amb" }, { 18, "commvan", "van" }, { 19, "hearse", "hrs" }, { 21, "axel", "axl" }, { 24, "helia", "hel" } };

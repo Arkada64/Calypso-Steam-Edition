@@ -17,7 +17,8 @@
 extern "C" void ppu_register_function(uint64_t addr, void (*fn)(ppu_context*));
 void func_00397208_lifted(ppu_context*); void func_003A8A6C_lifted(ppu_context*); void func_0062528C_lifted(ppu_context*); void func_00625460_lifted(ppu_context*); void func_00625620_lifted(ppu_context*);
 
-static inline bool one_seat(const TmNewCar* c) { return c && c->k == 2; }
+static inline bool tiny_driver(const TmNewCar* c) { return c && c->entry->tiny_driver; }      /* Minion is shut all round: his driver is .001 big and sits before the left slit, where his side arms start. He must be there: guns, voices and launchers ask for him */
+static inline bool one_seat(const TmNewCar* c) { return c && c->entry->one_seat; }
 static inline uint32_t rel(uint32_t a) { return a + vm_read32(a); }      /* a pointer that counts from its own place */
 
 /* The clip of a driver with both hands on the wheel: the player's own clip 0x10 (31 pictures, full left .. full right) turned by k_hand_turn; the right arm is the left one at the opposite steering angle, the legs lie flat under the wheel. It is written once
@@ -66,7 +67,7 @@ void func_00397208(ppu_context* ctx)
     const uint32_t key = vm_read16(vm_read32(v + 8) + 0x50), n = vm_read32(mgr + 0x1081C); uint32_t e = mgr + 0x10250, i = 0; while (i < n && vm_read32(e) != key) i++, e += 8;
     const uint32_t squad = i < n ? vm_read32(mgr + 0x11010 + 4 * vm_read16(e + 4)) : 0; if (!squad) return;
     for (uint32_t j = 0; j < 2 && j < vm_read32(squad + 0x744); j++) {
-        const uint32_t p = vm_read32(vm_read32(squad + 0x6E4 + 4 * j) + 0x54), shown = vm_read32(p + 8); const float size = j && one_seat(c) ? .001f : c->size;
+        const uint32_t p = vm_read32(vm_read32(squad + 0x6E4 + 4 * j) + 0x54), shown = vm_read32(p + 8); const float size = (j ? one_seat(c) : tiny_driver(c)) ? .001f : c->size;
         tm_float(p + 0x1784, size); if (shown) tm_float(shown + 0x5C, size);
         const uint32_t clips = vm_read32(p + 0x14); if (j || !one_seat(c) || !clips) continue;
         const int k = hands_clip(rel(clips + 0xC)); if (k < 0) { fprintf(stderr, "[cars] the driver of the Twister has one hand on the wheel: unknown list of clips\n"); continue; }
@@ -76,7 +77,7 @@ void func_00397208(ppu_context* ctx)
 void func_003A8A6C(ppu_context* ctx)
 {
     const uint32_t weapon = (uint32_t)ctx->gpr[4];
-    if ((weapon == 0 || weapon == 0x55) && tm_newcar_of(vm_read32((uint32_t)ctx->gpr[3] + 0x584))) { ctx->gpr[3] = 0; return; }
+    if (const TmNewCar* c = weapon == 0 || weapon == 0x55 ? tm_newcar_of(vm_read32((uint32_t)ctx->gpr[3] + 0x584)) : nullptr; c && c->entry->special != TM_SPECIAL_LENDERS) { ctx->gpr[3] = 0; return; }
     func_003A8A6C_lifted(ctx); drain(ctx);
 }
 /* Before 3941E0(manager, how many ..) in 1CA538: the people who fly out of a wreck; one less after a shot in the head. */
@@ -109,6 +110,7 @@ static void frame(ppu_context* ctx)
     const uint32_t b = (uint32_t)ctx->gpr[3]; s_frame(ctx); drain(ctx);
     const uint32_t v = vm_read32(b + 0x584); const TmNewCar* c = tm_newcar_body(v); if (!c || vm_read8(b + 0x582) >> 3) return;
     const uint32_t p = vm_read32(b + 0x54), shown = vm_read32(p + 8), player = vm_read32(v + 0x41F4), lit = vm_read32(p + 0x1728);
+    if (tiny_driver(c)) { if (lit) tm_float(p + 0x172C, .001f); return; }
     const bool always = one_seat(c) && player && !(vm_read8(player + 0x17C) >> 4 & 3) && shown && vm_read8(shown + 0xF) & 0x80 && vm_read8(vm_read32(v + 8) + 0xF) & 0x80;      /* Sweet Tooth's people; he and the car can be seen */
     if (always && !lit) FloatFrame(ctx).callf(c->size, 0x00377C88u, p, 1);
     else if (lit) { tm_float(p + 0x172C, c->size); if (always) vm_write32(p + 0x1730, 0); }

@@ -19,6 +19,7 @@
 #include "np_vlan.h"
 #include "tm_lobby_art.h"
 void tm_notice(const char* text);        /* tm_pc_options_ui.cpp */
+bool tm_ban_notice();                    /* tm_online.cpp: the server keeps this player out, and he is told so */
 void tm_online_visit();                  /* tm_online.cpp: the page is open, say what stands in the way of online play */
 void tm_menu_pointer_out(ppu_context* ctx, uint32_t page);      /* tm_menu_pointer.cpp: right click and the words at the bottom, on a page without a mouse of its own */
 bool tm_question_pointer(ppu_context* ctx, uint32_t page);      /* the same: the mouse on a question or a box, everywhere */
@@ -66,13 +67,13 @@ bool sane(uint32_t d)
     const uint32_t most = vm_read8(d + R_MAX);
     return any && k < 0x40u && w < R_VERSION && vm_read8(d + R_STATE) <= 12u && vm_read8(d + R_MAP) <= 20u && vm_read8(d + R_MODE) <= 7u && most >= 2u && most <= 17u && vm_read8(d + R_PLAYERS) < most;
 }
-/* A game the server no longer has: its host has closed it or is gone. */
+/* A game the server no longer has: its host has closed it or is gone. Whom the server keeps out has none: with a connection that still stands he could join one. */
 void drop_gone(uint32_t page)
 {
-    const uint32_t lists = np_vlan_lists(), was = count(); if (lists == s_page.seen) return;
+    const uint32_t lists = np_vlan_lists(), was = count(); const bool out = np_vlan_ban(nullptr, 0, nullptr); if (lists == s_page.seen && !(out && was)) return;
     s_page.seen = lists; uint32_t n = was; uint8_t ip[4];
     for (uint32_t i = 0; i < n;) {
-        const uint32_t g = LIST + i * SIZE; ip_of(g + G_IP, ip); if (np_vlan_listed(ip)) { i++; continue; }      /* 1 there, -1 nobody knows */
+        const uint32_t g = LIST + i * SIZE; ip_of(g + G_IP, ip); if (!out && np_vlan_listed(ip)) { i++; continue; }      /* 1 there, -1 nobody knows */
         const uint32_t last = LIST + --n * SIZE; for (uint32_t a = g; a < last; a += 4) vm_write32(a, vm_read32(a + SIZE)); for (uint32_t a = 0; a < SIZE; a += 4) vm_write32(last + a, 0); }
     if (n == was) return;
     vm_write32(COUNT, n); vm_write8(SORT, 1); vm_write32(page + FIRST, std::min(vm_read32(page + FIRST), n > 8u ? n - 8u : 0u));
@@ -159,7 +160,8 @@ void func_00479CD8(ppu_context* ctx)
 {
     const uint32_t page = (uint32_t)ctx->gpr[3]; func_00479CD8_lifted(ctx); drain(ctx); if (!ours() || vm_read32(page + TAB) || vm_read32(page + ROWS)) return;
     const char* s = nullptr;
-    switch (np_vlan_state()) {
+    if (np_vlan_ban(nullptr, 0, nullptr)) s = "You are banned from online play.";      /* first: the state says JOINED while players are connected */
+    else switch (np_vlan_state()) {
     case NP_VLAN_JOINED: if (!answered() && ms() < s_page.opened + 4000) s = ""; break;      /* asked, no answer yet */
     case NP_VLAN_CONNECTING: s = "Connecting to the online server..."; break;
     case NP_VLAN_WRONG_VERSION: s = getenv("TM_UPDATES") ? "Too old: start Calypso again." : "Too old for online play."; break;
@@ -175,7 +177,8 @@ void func_0047CFE4(ppu_context* ctx)
 {
     const uint32_t page = (uint32_t)ctx->gpr[3], tabs = vm_read32(page + TABS); s_page.quick = false;
     if (ours() && tabs && !vm_read8(tabs + 0x4Au) && !vm_read8(page + BUSY) && count()) {
-        np_vlan_quality_t q; const uint32_t g = game(page, cursor(page)); if (!g) return;      /* an empty line: the title would read what lies in front of its list */
+        np_vlan_quality_t q; if (tm_ban_notice()) return;
+        const uint32_t g = game(page, cursor(page)); if (!g) return;      /* an empty line: the title would read what lies in front of its list */
         if (picture(g, q) == NO_WAY) { tm_notice("This host cannot be reached from your connection.\n\nPick another game."); return; } }
     func_0047CFE4_lifted(ctx);
     if (!ours() || vm_read32(page + STEP) != 1u) return;

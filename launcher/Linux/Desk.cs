@@ -34,7 +34,7 @@ static class Desk
     }
 
     /// <summary>Without what the AppImage brought along: the player's own programs want their own libraries, and one that stays must not hold the AppImage's folder.</summary>
-    static ProcessStartInfo Clean(ProcessStartInfo p) { foreach (var k in new[] { "LD_LIBRARY_PATH", "LD_PRELOAD", "PYTHONHOME", "GTK_PATH" }) p.Environment.Remove(k); p.WorkingDirectory = "/"; return p; }
+    public static ProcessStartInfo Clean(ProcessStartInfo p) { foreach (var k in new[] { "LD_LIBRARY_PATH", "LD_PRELOAD", "PYTHONHOME", "GTK_PATH" }) p.Environment.Remove(k); p.WorkingDirectory = "/"; return p; }
 
     /// <summary>The desktop's file window. The calling thread waits. Null: closed without a choice.</summary>
     /// <param name="filter">as Windows has it: "Pictures\0*.png;*.jpg\0"</param>

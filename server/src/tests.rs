@@ -719,6 +719,148 @@ fn rubbish() {
 }
 
 /// Somebody comes and goes as fast as he can: the log of the last days stays where it is.
+/// The list and the folder of the banned, for one test.
+struct Bans(std::path::PathBuf);
+impl Bans {
+    fn new(what: &str) -> Self { let d = std::env::temp_dir().join(format!("calypso-server-{what}-{}", std::process::id())); let _ = std::fs::remove_dir_all(&d); std::fs::create_dir(&d).unwrap(); Self(d) }
+    fn table(&self) -> Table { let mut t = Table::new(); (t.p.banned.file, t.p.banned.keep) = (Some(self.0.join("banned")), Some(self.0.clone())); t }
+    fn list(&self, l: &str) { std::fs::write(self.0.join("banned"), l).unwrap(); }
+    fn text(&self, f: &str) -> String { std::fs::read_to_string(self.0.join(f)).unwrap_or_default() }
+}
+impl Drop for Bans { fn drop(&mut self) { let _ = std::fs::remove_dir_all(&self.0); } }
+impl Table {
+    /// Comes with these PCs; is he let in? He leaves again at once.
+    fn comes(&mut self, name: &str, from: &str, pcs: &[u8]) -> bool {
+        let b = pcs.iter().fold(Out(hello(TITLE, name, "1.1.5")).u8(pcs.len() as u8), |o, p| o.raw(&[*p; 16]));
+        match self.p.hello(self.now, ip(from), &mut In(&b.0), None) { Ok((id, _)) => { self.p.gone(self.now, id); true } Err(e) => { assert_eq!(e.0, E_BANNED); false } }
+    }
+    /// The list was changed: whoever is here and has to go goes.
+    fn round(&mut self) -> usize { self.pass(1.1); let mut n = 0; while self.p.banned.look(self.now) { for id in self.p.unwanted(self.now) { self.p.gone(self.now, id); n += 1; } } n }
+}
+
+#[test]
+fn a_banned_house() {
+    let b = Bans::new("house");
+    b.list("BadGuy\n");
+    let mut t = b.table();
+    assert!(t.p.banned.look(t.now));
+    // nobody is to guess: his house is one address of IPv4, one /64 of IPv6, and it is known only once he was there
+    for (n, a) in [("Early", "5.5.5.5"), ("Early6", "2001:db8:1:1::5")] { assert!(t.hello(n, a).is_ok()); }
+    for a in ["5.5.5.5", "2001:db8:1:1::5"] { assert_eq!(t.hello("badguy", a), Err(E_BANNED)); }
+    for a in ["5.5.5.5", "2001:db8:1:1:9::5"] { assert_eq!(t.hello("Other", a), Err(E_BANNED)); }
+    for a in ["5.5.5.6", "2001:db8:1:2::5"] { assert!(t.comes("Neighbour", a, &[])); }
+    // those from there who were in before are looked at in the next round
+    assert_eq!((t.p.len(), t.round(), t.p.len()), (2, 2, 0));
+    // also with an old game: he is known by his name before anything is said about his version
+    assert_eq!(t.p.hello(t.now, ip("7.7.7.7"), &mut In(&hello(TITLE, "BADGUY", "0.9")), Some("1.2.0")).map(|_| ()), Err(No(E_BANNED, Out::default().u32(0).blob(b""))));
+    assert_eq!(t.hello("Friend", "7.7.7.7"), Err(E_BANNED));
+    // seven days after the name was last seen there the address may be somebody else's; the others' tries do not count
+    t.pass(6.0 * 86400.0);
+    assert_eq!((t.hello("Other", "5.5.5.5"), t.hello("BadGuy", "7.7.7.7")), (Err(E_BANNED), Err(E_BANNED)));
+    t.pass(1.1 * 86400.0);
+    assert!(t.comes("Other", "5.5.5.5", &[]));
+    assert_eq!(t.hello("Friend", "7.7.7.7"), Err(E_BANNED));
+}
+
+#[test]
+fn a_banned_pc() {
+    let b = Bans::new("pc");
+    b.list("# nobody\n");
+    let mut t = b.table();
+    t.round();
+    // he is banned when he has left already, and comes back with another name and another address
+    assert!(t.comes("BadGuy", "5.5.5.5", &[1, 2]) && t.comes("Nice", "6.6.6.6", &[3, 4]));
+    b.list("# nobody\nBadGuy # rude\n");
+    t.round();
+    assert!(!t.comes("Angel", "9.9.9.1", &[7, 2]));           // one of the two is enough, and what came with it is his as well
+    assert!(!t.comes("Angel2", "9.9.9.2", &[7]) && !t.comes("Angel3", "9.9.9.2", &[]) && !t.comes("Angel4", "5.5.5.5", &[]));
+    // his brother at home has another PC. It is kept out while the address is, wherever it comes from, but its other addresses and later on are free
+    assert!(!t.comes("Brother", "5.5.5.5", &[8]) && !t.comes("Brother", "8.8.8.8", &[8]) && t.comes("Stranger", "8.8.8.8", &[9]));
+    assert!(t.comes("Nice", "6.6.6.6", &[3, 4]) && t.comes("Zero", "6.6.6.7", &[0]));
+    // a restart forgets nothing
+    t.pass(20.0); t.round();
+    assert!(!b.text("known").contains("nice") && !b.text("known").contains("6.6.6"), "{}", b.text("known"));
+    let mut u = b.table();
+    assert!(u.p.banned.look(u.now));
+    assert!(!u.comes("Angel5", "9.9.9.5", &[1]) && !u.comes("Angel6", "9.9.9.1", &[]) && !u.comes("Brother", "8.8.8.8", &[8]) && u.comes("Nice", "6.6.6.6", &[3, 4]));
+    // the PC is his for good, the addresses and his brother's are not
+    u.pass(8.0 * 86400.0);
+    assert!(u.comes("Brother", "8.8.8.8", &[8]) && u.comes("Somebody", "9.9.9.1", &[]) && !u.comes("Angel7", "4.4.4.4", &[7]));
+    // what whoever looks after the server sees
+    let h = u.hello("Nice", "6.6.6.6").unwrap(); u.join(h, Ipv4Addr::UNSPECIFIED, None);
+    let l = u.p.here(); u.p.banned.tell(l);
+    let s = b.text("status");
+    assert!(s.starts_with("here Nice ") && s.lines().next().unwrap().ends_with(" -") && s.contains("\ntry Angel5 badguy ") && s.lines().any(|l| l.starts_with("try Angel7 ") && l.ends_with(" pc")) && s.lines().any(|l| l.starts_with("try Brother ") && l.ends_with(" house")), "{s}");
+    // off the list: all that was his is free, and nothing of it is kept
+    b.list("# nobody\n");
+    u.pass(20.0); u.round(); u.pass(20.0); u.round();
+    assert!(u.comes("BadGuy", "5.5.5.5", &[1, 2]) && u.comes("Angel7", "4.4.4.4", &[7]));
+    assert_eq!(b.text("known"), "");
+}
+
+#[test]
+fn why_and_how_long() {
+    let b = Bans::new("why");
+    b.list("# nobody\n");
+    let mut t = b.table();
+    let w = t.p.banned.wall(t.now);
+    let says = |t: &mut Table, name: &str, from: &str| t.p.hello(t.now, ip(from), &mut In(&hello(TITLE, name, "")), None).map(|(id, _)| { t.p.gone(t.now, id); }).map_err(|n| { assert_eq!(n.0, E_BANNED); let mut i = In(&n.1.0); (i.u32().unwrap(), String::from_utf8(i.blob().unwrap().to_vec()).unwrap()) });
+    b.list(&format!("BadGuy {} Cheating\u{7} #1, and rude\r\nOld {} late\nPlain\nNote   # for me only\nWords no time given\nEver forever\n", w + 3600, w - 5));
+    t.round();
+    for (n, left, why) in [("badguy", 3599, "Cheating #1, and rude"), ("Plain", 0, ""), ("Note", 0, ""), ("Words", 0, "no time given"), ("Ever", 0, "")] { assert_eq!(says(&mut t, n, &format!("5.5.5.{}", n.len())), Err((left, why.into())), "{n}"); }
+    // whoever is kept out with him hears the same
+    assert_eq!((says(&mut t, "Other", "5.5.5.6"), says(&mut t, "Old", "5.5.5.9")), (Err((3599, "Cheating #1, and rude".into())), Ok(())));
+    // when it is over he is free, and all that was his; nobody has to touch the file
+    t.pass(3500.0); t.round();
+    assert!(says(&mut t, "BadGuy", "5.5.5.6").is_err());
+    t.pass(100.0); t.round();
+    assert_eq!((says(&mut t, "BadGuy", "5.5.5.6"), says(&mut t, "Other", "5.5.5.6")), (Ok(()), Ok(())));
+    assert!(says(&mut t, "Plain", "6.6.6.6").is_err());
+}
+
+#[test]
+fn a_longer_ban_stays() {
+    let b = Bans::new("longer");
+    b.list("# nobody\n");
+    let mut t = b.table();
+    let w = t.p.banned.wall(t.now);
+    // Early was here with another player's name, who is refused and comes in under another one: not his PC is banned with Early
+    let e = t.hello("Early", "3.3.3.1").unwrap();
+    let late = Out(hello(TITLE, "Early", "")).u8(1).raw(&[50; 16]).0;
+    assert_eq!(t.p.hello(t.now, ip("3.3.3.2"), &mut In(&late), None).map(|_| ()), Err(E_NAME_TAKEN.into()));
+    t.p.gone(t.now, e.0);
+    b.list(&format!("Bad\nEarly\nShort {}\n", w + 3600)); t.round();
+    assert!(t.comes("Early771", "3.3.3.2", &[50]) && !t.comes("Someone", "3.3.3.1", &[]));
+    // the one who is banned for good takes the name of somebody whose ban is over in an hour, on the way also at that one's PC
+    assert!(!t.comes("Bad", "5.5.5.5", &[1]) && !t.comes("Short", "6.6.6.6", &[2]));
+    assert!(!t.comes("Short", "5.5.5.5", &[1]) && !t.comes("Bad", "6.6.6.6", &[2]));
+    t.pass(3700.0); t.round();
+    assert!(!t.comes("New", "7.7.7.7", &[1]) && !t.comes("New2", "8.8.8.8", &[2]) && !t.comes("New3", "5.5.5.5", &[]));
+    // let in by mistake, and banned again
+    b.list("# nobody\n"); t.round();
+    assert!(t.comes("New", "7.7.7.7", &[1]));
+    b.list("Bad\n"); t.round();
+    assert!(!t.comes("New4", "9.9.9.9", &[1]) && !t.comes("New5", "5.5.5.5", &[]));
+}
+
+#[test]
+fn made_up_pcs() {
+    let b = Bans::new("made-up");
+    b.list("BadGuy\nOther\n");
+    let mut t = b.table();
+    t.round();
+    assert!(!t.comes("Other", "6.6.6.6", &[200]));
+    for i in 1..=180 { assert!(!t.comes("BadGuy", "5.5.5.5", &[i])); t.pass(1.0); }
+    t.pass(20.0); t.round();
+    assert_eq!(b.text("known").lines().filter(|l| l.contains("badguy")).count(), 64);
+    assert!(!t.comes("Nobody", "7.7.7.7", &[200]));        // somebody else's is not pushed out by it
+    // any ending of a hello, and rubbish in the file
+    let whole = Out(hello(TITLE, "Mortimer", "1.1.5")).u8(255).raw(&[5; 70]).0;
+    for n in 32..=whole.len() { let _ = t.p.hello(t.now, ip("3.3.3.3"), &mut In(&whole[..n]), None).map(|(id, _)| t.p.gone(t.now, id)); }
+    std::fs::write(b.0.join("known"), b"house x y 1 1\npc \xff\xff z 1 1\npc 00 badguy 1 1\ntry\n\nhouse 5.5.5.5 badguy -1 1\n").unwrap();
+    assert!(b.table().p.banned.look(Instant::now()));
+}
+
 #[test]
 fn a_flood_of_lines() {
     let t = Instant::now();

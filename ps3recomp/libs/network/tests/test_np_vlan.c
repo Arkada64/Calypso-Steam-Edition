@@ -2,9 +2,9 @@
  * np_vlan.c with real sockets, threads and clocks. This program is everything around it as well: the server (also an odd one) and three other players, who
  * are np_path.c driven by hand. All of it on 127.0.0.1 and ::1: no router, no other PC, no question from Windows' firewall.
  *
- *   in ps3recomp:  clang-cl /nologo /O2 /std:c17 /D_CRT_SECURE_NO_WARNINGS /I include libs/network/tests/test_np_vlan.c libs/network/np_path.c
+ *   in ps3recomp:  clang-cl /nologo /O2 /std:c17 /D_CRT_SECURE_NO_WARNINGS /I include libs/network/tests/test_np_vlan.c libs/network/np_path.c libs/network/np_pcid.c
  *   test_np_vlan.exe [-v]          everything, each test in a process of its own (np_vlan.c starts once per process); about 2 minutes
- *   test_np_vlan.exe [-v] name     one of them: basics forged name ground rooms side twice gone odd wrong taken rubbish threads six only6 net6 frozen
+ *   test_np_vlan.exe [-v] name     one of them: basics forged name ground rooms side twice gone odd wrong taken ban rubbish threads six only6 net6 frozen
  */
 #define _CRT_RAND_S
 #define WIN32_LEAN_AND_MEAN
@@ -50,11 +50,12 @@ static const char* version = "test 1"; static int doors, doors_shut;
 const char* psnr_client_version(void) { return version; }
 void np_portmap_start(uint16_t port, np_portmap_fn fn) { (void)port; (void)fn; doors++; }
 void np_portmap_stop(void) { doors_shut++; }
+void ps3_at_leave(void (*fn)(void)) { (void)fn; }
 
 /* ---- the server ---- */
 static struct {
     SOCKET l, c, u, u6; uint16_t port; int run;
-    int refuse, dumb, slow, deaf, no4; const char* wants; uint8_t in[8192]; int n;                       /* refuse: a code; dumb: takes connections and says nothing (2: hangs up, 3: talks about something else); slow: byte by byte; deaf: answers no probes; no4: nothing that comes over IPv4 */
+    int refuse, dumb, slow, deaf, no4, left /* E_BANNED: seconds */, pcs /* how many numbers of his PC came, -1: nonsense */; const char* wants; uint8_t in[8192]; int n;                       /* refuse: a code; dumb: takes connections and says nothing (2: hangs up, 3: talks about something else); slow: byte by byte; deaf: answers no probes; no4: nothing that comes over IPv4 */
     int conns, hellos, joins, selfs, meets, beats, probes, casts, proved[2], unproved[2], old; double at_conn[64]; char name[17], title[13], version[64];
     uint32_t user, token, old_user, old_token; uint8_t wish[4], ip[4], self[256]; int self_n;
     int sets, looks, snap /* the connection breaks before the next list */, set_n; double set_at; uint8_t set[ROOM + 8], page[3][4096]; int page_n[3];      /* LOBBY_SET: how many, the last one; LOBBY_LIST: how many, and what it answers */ np_addr game, game6; uint16_t met[64];
@@ -84,8 +85,10 @@ static void frame_in(uint8_t t, const uint8_t* b, int n)
     if (t == HELLO) {
         V.hellos++; if (V.dumb == 2) { hang_up(); return; } if (V.dumb == 3) { frame_out(0x55, 1, b, 12); return; } if (V.dumb) return;
         snprintf(V.title, sizeof V.title, "%.12s", b); snprintf(V.name, sizeof V.name, "%.16s", b + 12); snprintf(V.version, sizeof V.version, "%.*s", (int)g16(b + 30), b + 32);
+        { const int at = 32 + (int)g16(b + 30); V.pcs = n > at && n == at + 1 + 16 * b[at] ? b[at] : -1; }
         if (!name_ok(V.name)) { uint8_t e[4]; p32(e, 1); frame_out(REFUSED, 1, e, 4); hang_up(); return; }
-        uint8_t r[80]; if (V.refuse) { const int l = V.wants ? (int)strlen(V.wants) : 0; p16(p32(r, (uint32_t)V.refuse), (uint32_t)l); if (l) memcpy(r + 6, V.wants, (size_t)l); frame_out(REFUSED, 1, r, V.wants ? 6 + l : 4); hang_up(); return; }
+        uint8_t r[80]; if (V.refuse == E_BANNED) { const int l = (int)strlen(V.wants); p16(p32(p32(r, E_BANNED), (uint32_t)V.left), (uint32_t)l); memcpy(r + 10, V.wants, (size_t)l); frame_out(REFUSED, 1, r, 10 + l); hang_up(); return; }
+        if (V.refuse) { const int l = V.wants ? (int)strlen(V.wants) : 0; p16(p32(r, (uint32_t)V.refuse), (uint32_t)l); if (l) memcpy(r + 6, V.wants, (size_t)l); frame_out(REFUSED, 1, r, V.wants ? 6 + l : 4); hang_up(); return; }
         V.user = 1000u + (uint32_t)V.hellos; V.token = dice(); p32(r, V.user); memset(r + 4, 0, 4); p32(r + 8, V.token); r[12] = 0; frame_out(HELLO_ACK, 1, r, 13); }
     if (t == JOIN_LAN) { V.joins++; memcpy(V.wish, b, 4); V.old_user = n >= 12 ? g32(b + 4) : 0; V.old_token = n >= 12 ? g32(b + 8) : 0; const uint8_t ip[4] = { 10, 77, 3, 4 }; memcpy(V.ip, V.wish[0] == 10 ? V.wish : ip, 4); frame_out(LAN_JOINED, 1, V.ip, 4); }
     if (t == LAN_SELF) { V.selfs++; memcpy(V.self, b, (size_t)(n < 256 ? n : 256)); V.self_n = n; }
@@ -348,6 +351,17 @@ static void t_gone(void)
     printf("  40 breaks, back after at most %.0f ms, its addresses told %.0f ms later at most; %u packets to and from two players meanwhile, none lost, longest gap %.0f ms (sent every 16, %.0f at the most); after 6 s without a server back in %.1f s; %lu handles before, %lu after\n", worst, told_, (unsigned)(next[1] + next[2] + O[0].sent[0] + O[1].sent[0]), T[1].gap > T[2].gap ? T[1].gap : T[2].gap, O[0].rest > O[1].rest ? O[0].rest : O[1].rest, back / 1000, h0, h1);
 }
 /* A server that sends nonsense. */
+static void t_ban(void)
+{
+    char why[641], little[5]; uint32_t left = 9; uint8_t pc[4][16]; const int npc = np_pcid(pc); check(!np_vlan_ban(why, sizeof why, &left) && !*why && !left, "kept out before anything");
+    world(1, 1, 0); V.refuse = E_BANNED; V.left = 3; V.wants = "Che\xC3\xA4ting\nagain"; np_vlan_on(); until(np_vlan_state() == NP_VLAN_BANNED, 3000); const double t = ms();
+    check(np_vlan_state() == NP_VLAN_BANNED && np_vlan_ban(why, sizeof why, &left) && !strcmp(why, "Che\xC3\xA4ting again") && left >= 2 && left <= 3, "state %d, %u s, \"%s\"", np_vlan_state(), left, why); check(V.pcs == npc, "%d numbers came, there are %d", V.pcs, npc);
+    np_vlan_ban(little, sizeof little, NULL); check(!strcmp(little, "Che"), "cut to \"%s\"", little); V.refuse = 0; ground(NULL, NULL, 0); Sleep(1500); check(V.hellos == 1, "%d tries before the time is over", V.hellos);
+    until(np_vlan_state() == NP_VLAN_JOINED, 5000); check(np_vlan_state() == NP_VLAN_JOINED && ms() - t > 2000 && !np_vlan_ban(why, sizeof why, &left) && !*why, "state %d after %.0f ms", np_vlan_state(), ms() - t);
+    until(V.game.fam, 3000); say_to(1, 60); until(q(1).state == 2 && O[0].n->nup, 1000); settle(2);
+    V.refuse = E_BANNED; V.left = 0; V.wants = ""; EnterCriticalSection(&L); hang_up(); LeaveCriticalSection(&L); talk_for(2500, 2, 16); const int h = V.hellos;
+    check(np_vlan_state() == NP_VLAN_JOINED && np_vlan_ban(why, sizeof why, &left) && !*why && !left, "in a match, for good: state %d, %u s, \"%s\"", np_vlan_state(), left, why); Sleep(50); settle(2); check(!lost_to(1) && !lost_from(1), "lost %d %d", lost_to(1), lost_from(1)); talk_for(3000, 2, 16); check(V.hellos == h, "%d tries more", V.hellos - h);
+}
 static void t_odd(void)
 {
     world(1, 1, 0); V.slow = 1; np_vlan_on(); until(np_vlan_state() == NP_VLAN_JOINED, 3000); check(np_vlan_state() == NP_VLAN_JOINED, "a slow server"); say_to(1, 50); until(O[0].got[0] == 1, 2000); check(O[0].got[0] == 1, "a slow meeting"); V.slow = 0; int n = V.conns;
@@ -427,7 +441,7 @@ static void t_frozen(void)
     check(k == 2, "%d threads found", k); for (int i = 0; i < k; i++) SuspendThread(h[i]); Sleep(12000); for (int i = 0; i < k; i++) ResumeThread(h[i]); const double t = ms(); const uint32_t got = T[1].got; while (T[1].got == got && ms() - t < 5000) { hear_from(1, 60); Sleep(5); } const double back = ms() - t; check(back < 1500, "hears again after %.0f ms", back); until(V.conns > n && V.joins > 1, 3000); check(V.conns == n + 1, "%d new connections to the server", V.conns - n); const uint32_t g0 = O[0].got[0]; talk_for(1500, 2, 16); Sleep(50); check(O[0].got[0] - g0 > 85, "%u packets", O[0].got[0] - g0); printf("  12 s frozen: he is heard again %.0f ms later, the server connected anew\n", back);
 }
 
-static const struct { const char* name; void (*f)(void); } TESTS[] = { { "basics", t_basics }, { "forged", t_forged }, { "name", t_name }, { "ground", t_ground }, { "rooms", t_rooms }, { "side", t_side }, { "twice", t_twice }, { "gone", t_gone }, { "odd", t_odd }, { "wrong", t_wrong }, { "taken", t_taken }, { "rubbish", t_rubbish }, { "threads", t_threads }, { "six", t_six }, { "only6", t_only6 }, { "net6", t_net6 }, { "frozen", t_frozen } };
+static const struct { const char* name; void (*f)(void); } TESTS[] = { { "basics", t_basics }, { "forged", t_forged }, { "name", t_name }, { "ground", t_ground }, { "rooms", t_rooms }, { "side", t_side }, { "twice", t_twice }, { "gone", t_gone }, { "odd", t_odd }, { "ban", t_ban }, { "wrong", t_wrong }, { "taken", t_taken }, { "rubbish", t_rubbish }, { "threads", t_threads }, { "six", t_six }, { "only6", t_only6 }, { "net6", t_net6 }, { "frozen", t_frozen } };
 int main(int argc, char** argv)
 {
     int i = 1; if (i < argc && !strcmp(argv[i], "-v")) { talk = 1; i++; } setvbuf(stdout, NULL, _IONBF, 0);

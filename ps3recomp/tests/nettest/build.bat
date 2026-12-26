@@ -9,7 +9,7 @@ for %%d in (ref p s) do if not exist build\obj\%%d mkdir build\obj\%%d
 set NET=..\..\libs\network
 set CC=clang-cl /nologo /O2 /Z7 /std:c17 /MD /W4 -Wno-unused-parameter -msse4.1 -mavx2 -fno-strict-aliasing /D_CRT_SECURE_NO_WARNINGS /D_WINSOCK_DEPRECATED_NO_WARNINGS
 set LIBS=ws2_32.lib winmm.lib iphlpapi.lib bcrypt.lib advapi32.lib
-set SRC=%NET%\np_vlan.c %NET%\np_path.c
+set SRC=%NET%\np_vlan.c %NET%\np_path.c %NET%\np_pcid.c
 if not "%1"=="" goto :%1
 :sim
 call :cargo sim\Cargo.toml build\sim natsim || exit /b 1

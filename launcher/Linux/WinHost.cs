@@ -207,7 +207,7 @@ public sealed class WinHost
     {
         Console.Error.WriteLine("Calypso: " + text);
         var (p, a) = Desk.Which("zenity") is { } z ? (z, new[] { "--error", "--title=" + Title, "--no-markup", "--width=460", "--text=" + text }) : Desk.Which("kdialog") is { } k ? (k, ["--title", Title, "--error", text]) : Desk.Which("xmessage") is { } x ? (x, ["-center", text]) : ("", Array.Empty<string>());
-        if (p.Length > 0) try { using var w = Process.Start(new ProcessStartInfo(p, a) { RedirectStandardError = true }); w!.WaitForExit(); } catch (Exception) { }
+        if (p.Length > 0) try { using var w = Process.Start(Desk.Clean(new ProcessStartInfo(p, a) { RedirectStandardError = true })); w!.WaitForExit(); } catch (Exception) { }
     }
     public static void ShowError(string text, string button, string url) => ShowError(text + "\n\n" + url);
 

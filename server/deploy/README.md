@@ -1,7 +1,8 @@
 # calypso-server on the box
 
 It shows the players to each other and brings them together; the matches themselves run directly between the players. So
-it needs little: a few MB of memory, hardly any processor, one port (36100, TCP **and** UDP). It keeps nothing on disk.
+it needs little: a few MB of memory, hardly any processor, one port (36100, TCP **and** UDP). It keeps nothing on disk but
+who is banned.
 If it stops, running matches go on, and the players come back to it by themselves within seconds after it starts again.
 
 `BOX` below stands for the box as you type it for ssh (`user@address`). The box needs Docker with `docker compose`.
@@ -37,7 +38,9 @@ If it stops, running matches go on, and the players come back to it by themselve
    `twistedmetal/src/tm_version.h`):
 
        cd /opt/calypso-server/deploy
-       mkdir -p etc && echo "1.1.0" > etc/version
+       mkdir -p etc keep && sudo chown 65534:65534 keep && sudo chmod 700 keep
+       [ -e etc/version ] || echo "1.1.0" > etc/version
+       [ -e etc/banned ] || echo "# who is kept out" > etc/banned
 
 4. The port, for both kinds of traffic. If the firewall in OVH's control panel is switched on, it needs the same two rules.
 
@@ -71,14 +74,51 @@ Only the file changes, nothing is restarted. It counts from the next second on:
 Whoever comes with another version is told which one is wanted. Players who are in a match with the old one can finish
 it; they and the players with the new one do not see each other. So: publish the new version first, then change the file.
 
+## Keep somebody out
+
+With the window "Calypso Bans" (`tools/ban_app`), or by hand on the box. Nothing is restarted, it counts from the next
+second on:
+
+    cd /opt/calypso-server/deploy
+    sh bans.sh show                                       who is on, who is banned, who tried with another name
+    sh bans.sh ban THE_NAME                               for good
+    sh bans.sh ban THE_NAME 86400 "$(echo Why | base64)"  for a day (in seconds), with a reason he gets to read
+    sh bans.sh unban THE_NAME
+
+The list is `etc/banned`, one line for each: `NAME UNTIL REASON`, UNTIL in seconds since 1970 or `forever`. A file that is
+empty or gone counts as one that is just being written, and changes nothing.
+
+Whoever has that name is put out and does not come in again. A name is changed in a moment, so what he comes with is
+kept out as well, whatever name is on it next time:
+
+* **his PC**, for good. From version 1.1.5 of the game on, it says which PC it runs on: up to four numbers made from what
+  Windows or Linux and the board call themselves, scrambled one way (`ps3recomp/libs/network/np_pcid.c`), so that they say
+  nothing about the PC or its owner. No other player gets to see them;
+* **his house** (the public address), until seven days after he was last seen there. An address can be shared by several
+  homes, as with some mobile and fibre providers: then they are kept out, too, and `show` has their names. So is a PC that
+  came from there, for the same seven days, even if its own address is another one by then.
+
+Whoever was here in the last days is known by that as well, so it does not matter if he has left before he is banned. His
+game shows the reason and the time that is left; one before 1.1.5 says that the server cannot be reached. A match that is
+running goes on, the server is not in it.
+
+It is no wall: the sources of the game are open, and whoever builds his own can say that he is another PC. With that
+**and** another address **and** another name he is a stranger.
+
+What is known of the banned lies in `keep/known` (with their addresses: do not hand it on). Of everybody else nothing is
+written down but the name and since when he is on, in `keep/status`.
+
 ## A new version of the server
 
-Step 2 again, then on the box:
+Step 2 again, then on the box (the folder `keep` came with 0.4.0; made by Docker itself it would be root's, and the server
+could not write into it):
 
-    cd /opt/calypso-server/deploy && docker compose up -d --build
+    cd /opt/calypso-server/deploy
+    mkdir -p keep && sudo chown 65534:65534 keep && sudo chmod 700 keep
+    docker compose up -d --build
 
 The gap is about a second, and the players come back by themselves. The version file is not touched. The first line of
-the log says which server it is (`calypso-server 0.3.1 is listening on port 36100, for version 1.1.0 of the game`).
+the log says which server it is (`calypso-server 0.4.0 is listening on port 36100, for version 1.1.0 of the game`).
 
 ## Look at it
 
@@ -101,6 +141,9 @@ at once it is one a second, and `(... lines left out)` says how many more there 
 | `port 36100: Address in use` | something else has the port: `sudo ss -tulpn \| grep 36100` |
 | `refused NAME: another version` | he needs the update |
 | `refused NAME: the name is taken` | somebody from another place has it; the game tries again with a number behind it |
+| `NAME is banned and kept out` | he tried, or was on when his name came on the list; said once for every address |
+| `NAME is kept out: on the PC of X, who is banned` | X with a new name |
+| `NAME is kept out: from the house of X, who is banned` | X with a new name, or somebody who lives there |
 | `refused NAME: no room` | more than 32 players behind one address, or 2000 in all |
 | `too many connections from 203.0.113.*` | an attack or a broken program; it is kept out, the others notice nothing |
 | `cannot take a connection` | out of sockets: raise `nofile` in compose.yml |

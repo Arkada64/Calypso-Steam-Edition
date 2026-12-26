@@ -213,8 +213,13 @@ public static class PlayerSetup
     {
         string log = ""; try { log = string.Join("\n", File.ReadAllLines(LogFile).TakeLast(60)); } catch (Exception) { }
         var s = "Calypso " + Bridge.Version + ", " + Os.About + ", " + Environment.ProcessorCount + " threads, " + (GC.GetGCMemoryInfo().TotalAvailableMemoryBytes >> 30) + " GB\n" + log;
-        foreach (var (what, name) in new[] { (Paths.Root, "<folder>"), (LastDisc ?? "", "<disc>"), (Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "<user>"), (Environment.UserName, "<user>") })
-            if (what.Length > 2) s = s.Replace(what, name, StringComparison.OrdinalIgnoreCase).Replace(what.Replace('\\', '/'), name, StringComparison.OrdinalIgnoreCase);
+        return Nameless(s);
+    }
+    /// <summary>A text for us, without his folders and his name. ("deck" is the user of every Steam Deck and nobody's name.)</summary>
+    public static string Nameless(string s)
+    {
+        foreach (var (what, name) in new[] { (Paths.Root, "<folder>"), (LastDisc ?? "", "<disc>"), (Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "<user>"), (Environment.UserName is "deck" or "root" ? "" : Environment.UserName, "<user>"), (Environment.MachineName is "steamdeck" ? "" : Environment.MachineName, "<pc>") })
+            if (what.Length > 2) s = s.Replace(what, name, StringComparison.OrdinalIgnoreCase).Replace(what.Replace('\\', '/'), name, StringComparison.OrdinalIgnoreCase).Replace(what.Replace('/', '\\'), name, StringComparison.OrdinalIgnoreCase);
         return s;
     }
 

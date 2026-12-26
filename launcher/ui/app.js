@@ -39,6 +39,7 @@ const SETTINGS_ROUTES = ['display', 'hdr', 'graphics', 'effects', 'hud', 'evilhd
 const ROUTES = ['home', 'setup', 'controls', ...SETTINGS_ROUTES,
   'credits',                       // a page with files of its own: ui/credits.js, ui/credits.css (addPage)
   'install',                       // the setup in a player's Calypso, where #setup leads to (PlayerSetup.cs)
+  'trouble',                       // a start that did not come to a game (StartTrouble.cs)
 ];
 ROUTES.push('paint');   // paint shop: its page is ui/paint/ (see "paint shop" below)
 
@@ -52,7 +53,7 @@ const camelize = o => Array.isArray(o) ? o.map(camelize) : o && typeof o === 'ob
 const Bridge = (() => {
   const wv = window.chrome && window.chrome.webview;
   const pending = new Map(), listeners = new Map();
-  const TIMEOUT = { play: 60000, 'lists.add': 40000, 'mods.list': 600000, 'mods.set': 600000, 'window.dragStart': 600000, 'window.close': 600000 };
+  const TIMEOUT = { play: 60000, 'play.anew': 120000, 'lists.add': 40000, 'mods.list': 600000, 'mods.set': 600000, 'window.dragStart': 600000, 'window.close': 600000 };
   Object.assign(TIMEOUT, { 'install.look': 600000, 'install.start': 120000 });      // a folder of 10,000 files on a slow drive, on Linux through Wine, which may have to be made ready first
   Object.assign(TIMEOUT, { 'paint.put': 600000, 'paint.saveAs': 600000, 'paint.pick': 600000 });   // paint shop: 56 MB to write, or the player looks for a folder
   let seq = 0;
@@ -240,7 +241,7 @@ function show(r) {
   S.keepZone = false;
   for (const a of $$('#nav a')) {
     const g = a.dataset.go;
-    a.classList.toggle('on', g === 'home' ? (r === 'home' || r === 'setup' || r === 'install') : g === 'display' ? SETTINGS_ROUTES.includes(r) : g === r);
+    a.classList.toggle('on', g === 'home' ? (r === 'home' || r === 'setup' || r === 'install' || r === 'trouble') : g === 'display' ? SETTINGS_ROUTES.includes(r) : g === r);
   }
   $('#navPlay').textContent = needsSetup() ? 'Setup' : 'Play';
   if (r === 'mods' || !Mods.list) Mods.load();
@@ -285,7 +286,7 @@ function renderStatus() {
   const el = $('#status');
   let cls = '', txt = 'Ready', tip = '';
   if (S.running) { cls = 'run'; txt = 'Playing'; tip = 'Twisted Metal is running'; }
-  else if (S.launching) { cls = 'run'; txt = S.prep ? `Mods ${S.prep.done} of ${S.prep.total}` : 'Starting'; }
+  else if (S.launching) { cls = 'run'; txt = S.step === 'windows' ? 'First start' : S.prep ? `Mods ${S.prep.done} of ${S.prep.total}` : 'Starting'; }
   else if (S.baking) { cls = 'run'; txt = 'Evil HD ' + bakeShort(); tip = 'Evil HD is making new textures'; }
   else if (!Bridge.hosted) { cls = 'preview'; txt = 'Preview'; tip = 'Opened in a browser: the launcher is not behind this page'; }
   else if (!S.state) { cls = 'off'; txt = 'Starting'; }
@@ -308,7 +309,7 @@ function toast(msg, err) {
 const NOT_SET_UP = 'Calypso is not set up yet. Open Setup.', NEXT_START = 'From the next start of the game.';
 /* The page's own words, until a list of an update brings others. Only what is there: nothing here says that one can play online while the page ONLINE says "Not open yet". */
 const NEWS = () => [
-  ['Four new cars', 'Crazy 8, Yellow Jacket, Twister and Dragula, with specials of their own.'],
+  ['Six new cars', 'Crazy 8, Yellow Jacket, Twister, Dragula, Mr. Slam and Minion, with specials of their own.'],
   ['Paint shop', 'paint your cars, with your own pictures too.'],
   ['Evil HD and speed', 'sharper textures, light from fire and explosions, reflections, and higher, steadier frame rates.'],
   ['Keyboard and mouse', 'with your own keys, also against a controller in split screen.'],
@@ -334,6 +335,10 @@ function renderHome() {
   const sub = $('#playSub'), btn = $('#playBtn');
   sub.classList.remove('warn');
   if (S.prep) sub.textContent = S.prep.stopping ? 'Stopping\u2026' : `Preparing your mods, ${S.prep.done} of ${S.prep.total}`;
+  else if (S.launching && S.step === 'windows') sub.textContent = 'Making the part that runs a Windows game here. It takes a minute, and only once.';
+  else if (S.launching && !S.running) sub.textContent = 'Starting\u2026';
+  else if (S.running && S.step === 'opening') sub.textContent = 'The game is opening its window\u2026';
+  else if (S.running && S.step === 'shaders') sub.textContent = 'The game is preparing its shaders for your graphics card. The first time this takes some minutes, and its window may stand still meanwhile.';
   else if (S.running) sub.textContent = 'Twisted Metal is running. Close it to come back here.';
   else if (S.baking) sub.textContent = 'Evil HD is making new textures (' + bakeShort() + '). Play when it is done.';
   else if (needsSetup()) { sub.textContent = NOT_SET_UP; sub.classList.add('warn'); }
@@ -363,17 +368,20 @@ function renderHome() {
   items.forEach((it, i) => it.classList.toggle('focus', i === S.homeIdx));
 }
 
-async function play() {
+/* careful: true for one start with the smallest demands (StartTrouble.cs) */
+async function play(careful) {
+  careful = careful === true;
   if (S.prep) { stopPlay(); return; }
+  if (S.running && Trouble.slow) { Trouble.waits = true; go('trouble'); return; }      // (no window yet)
   if (S.running) { toast('Twisted Metal is already running. Close it first.'); return; }
   if (S.launching) return;
   if (S.baking) { toast('Evil HD is still making new textures. Play when it is done.'); return; }
   if (needsSetup()) { go('setup'); return; }
   if (await Upd.gate()) return;                    // a newer Calypso, and online play needs it (update.js)
-  S.launching = true; render();
+  S.launching = true; S.step = ''; Trouble.is = null; render();
   try {
     await flushCommits();
-    const r = await Bridge.call('play', { dryRun: false });
+    const r = await Bridge.call('play', { dryRun: false, careful });
     // 'gameStarted' (and, for a game that died at once, 'gameExited') came before this answer: they decide
     // whether it runs. Only a start no event reported is taken from here.
     const pid = pick(r, 'pid') | 0;
@@ -393,6 +401,8 @@ Bridge.on('preparing', m => {
   if (S.route === 'home') renderHome();
   renderStatus();
 });
+/* how far a start is: 'windows' comes every few seconds while Play waits for it */
+Bridge.on('gameStep', m => { Bridge.alive('play'); S.step = m.step; if (S.route === 'home') renderHome(); renderStatus(); });
 function stopPlay() { S.prep.stopping = true; Bridge.fire('play.stop'); renderHome(); }
 function gameStarted(pid) {
   if (S.running && S.pid === (pid || 0)) return;
@@ -403,13 +413,14 @@ function gameStarted(pid) {
   toast('Twisted Metal is starting\u2026');
   render();
 }
-function gameExited(code, pid) {
+function gameExited(code, pid, trouble) {
   if (pid) S.exited.add(pid);
-  S.running = false; S.pid = 0;
+  S.running = false; S.pid = 0; S.step = '';
   quietInput();
   Music.hold(false);
   padStart();
-  if (code === 1) toast('Twisted Metal had to stop.', true);      // (it has said why itself)
+  if (Trouble.ended(trouble)) { }                                 // (it has a page of its own)
+  else if (code === 1) toast('Twisted Metal had to stop.', true);      // (it has said why itself)
   else if (code) ask('Twisted Metal stopped unexpectedly.', 'Something went wrong. The files out.txt and err.txt say what. Press Open the logs to see them.', [['Play again', play], ['Close'], ['Open the logs', () => openFolder('playlogs')]]);
   render();
   refreshState();
@@ -464,7 +475,7 @@ async function pollStatus() {
   if (S.running || S.baking) statusTimer = setTimeout(pollStatus, 4000);
 }
 Bridge.on('gameStarted', m => gameStarted(m.pid | 0));
-Bridge.on('gameExited', m => gameExited(m.code | 0, m.pid | 0));
+Bridge.on('gameExited', m => gameExited(m.code | 0, m.pid | 0, m.trouble));
 Bridge.on('bakeStarted', m => {
   S.baking = true; S.bake = { phase: 'start', done: 0, total: m.waiting | 0 };
   toast(m.waiting === 1 ? 'Evil HD: making 1 new texture\u2026' : `Evil HD: making ${num(m.waiting)} new textures\u2026`);
@@ -689,6 +700,8 @@ const PAGES = {
       help: () => ({ t: 'Voices', p: ['How loud you hear the other players.'] }) },
     { type: 'choice', key: 'designsOfOthers', optional: true, label: 'Other players\u2019 designs', options: [['all', 'Everyone'], ['none', 'Nobody']],      // paint shop (the same switch as in the game: PC Options, Game)
       help: () => ({ t: 'Other players\u2019 designs', p: ['Paint jobs other players made themselves. Nobody: their cars wear the game\u2019s own paint.'], note: 'To hide just one player\u2019s: pause the match.' }) },
+    { type: 'choice', key: 'discordStatus', optional: true, label: 'Show on Discord', options: onOff,
+      help: () => ({ t: 'Show on Discord', p: ['Your friends see in Discord that you are playing Calypso, and on which map.', 'It needs the Discord program running on this PC. Your name in the game and your room are not shown.'] }) },
     { type: 'choice', key: 'balance', optional: true, label: 'Balance', options: [['console', 'As on the PS3'], ['official', 'Last official'], ['shipped', 'As shipped']],      // the same row as in the game: PC Options, Game
       help: () => ({ t: 'Balance', p: ['Damage, health and recharge of Roadkill, Crimson Fury, Reaper, Axel, Death Warrant and Darkside.', { console: 'As on the PS3: offline the numbers on the disc, in your online rooms the last ones known from Sony\u2019s servers.',
         official: 'Last official: the last numbers known from Sony\u2019s servers, offline too.', shipped: 'As shipped: the numbers on the disc, in the online rooms you open too.' }[S.settings.balance] || ''], note: 'In an online room the host\u2019s choice counts for everybody.' }) },

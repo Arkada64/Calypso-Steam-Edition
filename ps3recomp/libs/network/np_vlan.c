@@ -3,6 +3,7 @@
  *
  * To the server over TCP, frames and the hello as psnr's (psnr/psnr.h): type u8 | length u16 | request number u32 | body, big-endian. What the server
  * sends unasked has no request number.
+ *   HELLO 0x01      psnr's, and behind the version what names this PC: count u8 | each [16] (np_pcid.h)     REFUSED 0x8F with 11: he is kept out: seconds yet u32 (0: for good) | why: length u16, text
  *   JOIN_LAN 0x40   the address wished for [4] | user u32, token u32 of the connection that broke, if there was one     -> LAN_JOINED 0x97: the address [4]
  *   LAN_SELF 0x42   how others may reach us: count u8 | { kind u8 | address 4 or 16 | port u16 }      kinds: 0 own network, 1 a door in the router, 2 IPv6
  *   LAN_MEET 0x43   address [4]: bring us together
@@ -19,6 +20,7 @@
  */
 #include "np_vlan.h"
 #include "np_path.h"
+#include "np_pcid.h"
 #include "np_portmap.h"
 #include "np_psnr.h"
 #ifdef _WIN32
@@ -35,7 +37,7 @@
 #pragma comment(lib, "iphlpapi.lib")
 
 enum { HELLO = 0x01, HEARTBEAT = 0x02, JOIN_LAN = 0x40, LAN_SELF = 0x42, LAN_MEET = 0x43, LOBBY_SET = 0x44, LOBBY_LIST = 0x45, HELLO_ACK = 0x81, REFUSED = 0x8F, LAN_JOINED = 0x97, LAN_PEER = 0xA9, LAN_NOBODY = 0xAA, LOBBIES = 0xAB };
-enum { E_NAME_TAKEN = 8, E_VERSION = 10 };
+enum { E_NAME_TAKEN = 8, E_VERSION = 10, E_BANNED = 11 };
 #define MS(n) ((uint64_t)(n) * 1000u)
 #define S(n)  ((uint64_t)(n) * 1000000u)
 
@@ -60,6 +62,7 @@ static uint16_t s_ask[256]; static int s_nask;
 enum { ROOM = 476 /* the library says 300 bytes at most about a room; what a title does with more is not known */, LISTED = 128 }; typedef struct { uint8_t b[ROOM]; uint32_t len; uint16_t from[2], to[2]; uint64_t at; } find_t;
 static find_t s_search, s_room;                                                  /* the title's last search for rooms; what it says about its own */
 static uint16_t s_there[2][LISTED]; static int s_nthere[2]; static uint64_t s_trust;   /* whose rooms were in the last whole list and in the one that is coming in; from when on a room that is not in a list is really gone (NP_NEVER: there was no list yet) */
+static struct { char why[641]; ULONGLONG until; /* ms, 0: for good */ } s_ban;    /* while s_state is NP_VLAN_BANNED */
 static volatile LONG s_want, s_lists;                                            /* the title looks for rooms: 1 not asked yet, 2 asked; how many whole lists it has been given */
 
 static uint8_t* p16(uint8_t* p, uint32_t v) { p[0] = (uint8_t)(v >> 8); p[1] = (uint8_t)v; return p + 2; }
@@ -368,7 +371,7 @@ static int look_up(void)
         freeaddrinfo(r); BOX(x, , 1, 64, 600); hold(&x); if (a[0].fam || a[1].fam) { s_server = a[0]; s_server6 = a[1]; } let_go(&x); }
     return s_server.fam || s_server6.fam;
 }
-enum { WAIT = 0, BROKE = 1, UPDATE = -1, NAME = -2 };
+enum { WAIT = 0, BROKE = 1, UPDATE = -1, NAME = -2, BANNED = -3 };
 /* No server: said once for each reason, not with every try. */
 static const char* s_why;
 static int no_server(const char* why, int e)
@@ -376,6 +379,24 @@ static int no_server(const char* why, int e)
     if (why != s_why) { fprintf(stderr, "[vlan] no server at %s:%u: %s%s%.0d. Trying again until there is one\n", s_name, s_port, why, e ? ", error " : "", e); s_why = why; }
     InterlockedExchange(&s_state, NP_VLAN_NO_SERVER); return WAIT;
 }
+/* As much of a foreign text as there is room for, on one line and with no letter cut in two. */
+static void text_of(char* to, uint32_t size, const uint8_t* b, uint32_t len)
+{
+    uint32_t n = 0; while (n < len && n + 1 < size && b[n]) n++;
+    if (n < len && b[n]) while (n && (b[n] & 0xC0) == 0x80) n--;
+    for (uint32_t i = 0; i < n; i++) to[i] = b[i] < 32 || b[i] == 127 ? ' ' : (char)b[i];
+    to[n] = 0;
+}
+/* The server keeps him out: seconds yet u32 (0: for good) | why: length u16, text. */
+static int banned(const uint8_t* b, uint32_t n)
+{
+    const uint32_t left = n >= 4 ? g32(b) : 0; uint32_t l = n >= 6 ? g16(b + 4) : 0; if (n < 6) n = 6;
+    if (l > n - 6) l = n - 6;
+    BOX(x, , 1, 64, 600); hold(&x); text_of(s_ban.why, sizeof s_ban.why, b + 6, l); s_ban.until = left ? GetTickCount64() + (ULONGLONG)left * 1000 : 0; let_go(&x);
+    if (InterlockedExchange(&s_state, NP_VLAN_BANNED) != NP_VLAN_BANNED) { if (left) fprintf(stderr, "[vlan] the server keeps this player out for %u s yet\n", left); else fprintf(stderr, "[vlan] the server keeps this player out for good\n"); }
+    s_why = NULL; return BANNED;
+}
+static uint8_t s_pc[4][16]; static int s_npc;      /* what names this PC: only this thread and the server know it (np_pcid.h) */
 /* One time on the server, until the connection breaks. */
 static int stay(const char* name)
 {
@@ -384,15 +405,17 @@ static int stay(const char* name)
     if (!look_up()) return no_server("the name is not found (no internet?)", 0);
     InterlockedExchange(&s_again, 0); SOCKET s = s_server.fam ? to_server(&s_server) : INVALID_SOCKET; if (s == INVALID_SOCKET && s_server6.fam) s = to_server(&s_server6);
     if (s == INVALID_SOCKET) return no_server(s_err == WSAECONNREFUSED ? "nobody listens there" : s_err == WSAETIMEDOUT ? "no answer" : "no connection", s_err);
-    /* title [12] | name [16] | port | version */
+    /* title [12] | name [16] | port | version | the PC: how many u8, each [16] */
     memset(b, 0, 28); { const char* t = getenv("PS3_TITLE_ID"); if (!t || !*t) t = "PS3RECOMP"; memcpy(b, t, strnlen(t, 12)); } memcpy(b + 12, name, strnlen(name, 16));
     p16(p16(b + 28, 0), (uint32_t)vl); if (vl) memcpy(b + 32, v, vl);
-    uint8_t t = call(s, HELLO, b, 32 + (uint32_t)vl, b, sizeof b, &n);
+    b[32 + vl] = (uint8_t)s_npc; memcpy(b + 33 + vl, s_pc, (size_t)s_npc * 16);
+    uint8_t t = call(s, HELLO, b, 33 + (uint32_t)vl + 16 * (uint32_t)s_npc, b, sizeof b, &n);
     if (t == REFUSED && n >= 4) {
         const uint32_t why = g32(b), l = n >= 6 ? g16(b + 4) : 0; closesocket(s);
         if (why == E_VERSION || why == E_NAME_TAKEN) fprintf(stderr, "[vlan] the server refused us: %s (%u)%s%.*s\n", why == E_VERSION ? "another version" : "the name is taken", why, l && l + 6 <= n ? ", it wants " : "", l && l + 6 <= n && l < 64 ? (int)l : 0, b + 6);
         if (why == E_VERSION) { InterlockedExchange(&s_state, NP_VLAN_WRONG_VERSION); return UPDATE; }
         if (why == E_NAME_TAKEN) return NAME;
+        if (why == E_BANNED) return banned(b + 4, n - 4);
         return no_server("it refused us", (int)why); }
     if (t != HELLO_ACK || n < 12) {
         const int e = t ? 0 : WSAGetLastError(); closesocket(s);
@@ -448,9 +471,12 @@ static DWORD WINAPI keep(LPVOID unused)
 {
     (void)unused; const char* id = getenv("PS3_NP_ONLINE_ID"); char mine[17] = "", name[17]; fit(mine, id ? id : ""); memcpy(name, mine, sizeof name);      /* never the name of the Windows account */
     if (id && *id && strcmp(id, mine)) fprintf(stderr, "[vlan] on the server \"%.40s\" is called %s: 3 to 16 letters, digits, - and _, a letter first\n", id, mine);
+    s_npc = np_pcid(s_pc);
     HANDLE h; NotifyUnicastIpAddressChange(AF_UNSPEC, ground, NULL, FALSE, &h);
     for (int names = 0, tries = 0;;) {
         const int r = stay(name); if (r == UPDATE) return 0;
+        if (r == BANNED) {      /* another network changes nothing: every 30 s, and when his time is over */
+            const ULONGLONG now = GetTickCount64(), end = s_ban.until; Sleep((end && end < now + 30000 ? end > now + 1000 ? (DWORD)(end - now) : 1000 : 30000) + dice() % 1000); tries = 0; continue; }
         if (r == NAME) {      /* somebody else has the name: with a number behind it */
             const size_t l = strlen(name) > 12 ? 12 : strlen(name); snprintf(name + l, sizeof name - l, "%u", 100u + dice() % 900u); if (++names % 8) continue; }
         if (r == BROKE) memcpy(name, mine, sizeof name);
@@ -502,6 +528,17 @@ int np_vlan_on(void)
 }
 /* While players are connected nothing about the server matters to the title: not that it is away, nor that it wants a newer version by now. */
 int np_vlan_state(void) { const LONG s = s_state; return s != NP_VLAN_OFF && s != NP_VLAN_NOT_YET && s_up ? NP_VLAN_JOINED : (int)s; }
+int np_vlan_ban(char* why, uint32_t size, uint32_t* left)
+{
+    if (why && size) *why = 0;
+    if (left) *left = 0;
+    if (s_state != NP_VLAN_BANNED) return 0;
+    if (!why && !left) return 1;
+    const ULONGLONG now = GetTickCount64(); BOX(x, , 1, 64, 600); hold(&x);
+    if (why && size) text_of(why, size, (const uint8_t*)s_ban.why, (uint32_t)strlen(s_ban.why));
+    if (left && s_ban.until) *left = s_ban.until > now ? (uint32_t)((s_ban.until - now + 999) / 1000) : 1;
+    let_go(&x); return 1;
+}
 void np_vlan_ip(uint8_t ip[4], int wait_ms)
 {
     static const uint8_t none[4] = { 10, 77, 254, 1 };
@@ -564,6 +601,7 @@ int np_vlan_quality(const uint8_t ip[4], np_vlan_quality_t* q)
 void np_vlan_keep_off(void) {}
 int  np_vlan_on(void) { return 0; }
 int  np_vlan_state(void) { return NP_VLAN_NO_SERVER; }
+int  np_vlan_ban(char* why, uint32_t size, uint32_t* left) { if (why && size) *why = 0; if (left) *left = 0; return 0; }
 void np_vlan_ip(uint8_t ip[4], int wait_ms) { (void)wait_ms; ip[0] = 10; ip[1] = 77; ip[2] = 254; ip[3] = 1; }
 void np_vlan_stop(void) {}
 void np_vlan_handlers(np_vlan_packet_fn packet) { (void)packet; }

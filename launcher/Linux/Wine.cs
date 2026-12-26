@@ -46,16 +46,73 @@ static class Wine
         get
         {
             string os = "Linux"; try { os = Regex.Match(File.ReadAllText("/etc/os-release"), "^PRETTY_NAME=\"?([^\"\n]+)", RegexOptions.Multiline).Groups[1].Value; } catch (Exception) { }
-            return os + ", kernel " + Environment.OSVersion.Version + ", " + (Environment.GetEnvironmentVariable("XDG_SESSION_TYPE") ?? "?") + ", " + (Runtime != null ? Id : "Wine of the player's");
+            return os + (SteamOs ? " " + OsLine("VERSION_ID") + " (" + OsLine("BUILD_ID") + ")" : "") + ", kernel " + Environment.OSVersion.Version + ", " + (Environment.GetEnvironmentVariable("XDG_SESSION_TYPE") ?? "?") + ", " + (Runtime != null ? Id : "Wine of the player's");
         }
     }
+    static string OsLine(string key) { try { return Regex.Match(File.ReadAllText("/etc/os-release"), "^" + key + "=\"?([^\"\n]+)", RegexOptions.Multiline).Groups[1].Value; } catch (Exception) { return ""; } }
+    public static bool SteamOs { get; } = OsLine("ID") == "steamos";
 
-    static void Vars(IDictionary<string, string?> e)
+    /// <summary>Which of these files is Wine's own and which is ours. Always in, whatever somebody has set: SteamOS' Gaming Mode gives every program WINEDLLOVERRIDES=dxgi=n. Until 1.1.4 that took the place of our list: DXVK's dxgi.dll then met Wine's own d3d11.dll,
+    /// and the game ended before its window ("unimplemented function dxgi.dll.DXGID3D10CreateDevice"). What it says about other files (a player's own) stays.</summary>
+    internal static string Overrides(string? had)
     {
+        const string list = "mscoree,mshtml=;winemenubuilder.exe=d;d3d10core,d3d11,d3d12,d3d12core,dxgi=n,b"; static string Name(string n) { n = n.Trim().TrimStart('*').ToLowerInvariant(); return n.EndsWith(".dll") ? n[..^4] : n; }
+        var own = list.Split(';').SelectMany(x => x.Split('=')[0].Split(',')).ToHashSet(); var all = list;
+        foreach (var x in (had ?? "").Split(';'))
+        {
+            int i = x.IndexOf('='); if (i <= 0) continue; var names = x[..i].Split(',').Select(n => n.Trim()).Where(n => Name(n).Length > 0 && !own.Contains(Name(n))).ToArray(); if (names.Length > 0) all += ";" + string.Join(',', names) + x[i..].TrimEnd();
+        }
+        return all;
+    }
+
+    /// <summary>What another program has left in the environment for itself and what would lead our Wine astray: the library folders of Steam (it starts everything with them) and of an AppImage, and the words of another Wine.
+    /// Library folders the player has set himself stay. Steam's overlay (LD_PRELOAD) stays for the game only, and not in the careful way.</summary>
+    static void Tidy(IDictionary<string, string?> e, bool game)
+    {
+        foreach (var k in new[] { "WINEARCH", "WINELOADER", "WINESERVER", "WINEDLLPATH", "PYTHONHOME", "PYTHONPATH" }) e.Remove(k);
+        if (e.TryGetValue("LD_LIBRARY_PATH", out var l) && l != null)
+        {
+            var own = l.Split(':').Where(d => d.Length > 0 && !Regex.IsMatch(d, "steam-runtime|ubuntu12_|SteamLinuxRuntime|/[Ss]team(/|$)|/\\.mount_|/appimage_extracted_")).ToArray(); if (own.Length == 0) e.Remove("LD_LIBRARY_PATH"); else e["LD_LIBRARY_PATH"] = string.Join(':', own);
+        }
+        if (!game || e.ContainsKey(StartTrouble.Mark)) e.Remove("LD_PRELOAD");
+    }
+
+    /// <summary>Which way Wine gets its window. DISPLAY that names an X server that is gone (or none, where one is there) means no window at all, so it is tried; when there is none, Wine takes its Wayland driver.</summary>
+    static void Screen(IDictionary<string, string?> e)
+    {
+        string? Has(string k) => e.TryGetValue(k, out var v) && !string.IsNullOrEmpty(v) ? v : null;
+        var x = Has("DISPLAY"); if (x != null && XServer(x) != false) return;
+        foreach (var d in new[] { ":0", ":1" }) if (d != x && XServer(d) == true) { e["DISPLAY"] = d; Log.Write("Wine: DISPLAY " + (x ?? "is missing, ") + " gives no answer, " + d + " does"); return; }
+        if (x != null && Has("WAYLAND_DISPLAY") != null && Wayland) { e.Remove("DISPLAY"); Log.Write("Wine: DISPLAY " + x + " gives no answer: it draws by Wayland"); }
+    }
+    /// <summary>Wine's Wayland driver has what it needs from the system.</summary>
+    public static bool Wayland { get; } = NativeLibrary.TryLoad("libwayland-client.so.0", out _) && NativeLibrary.TryLoad("libxkbcommon.so.0", out _) && NativeLibrary.TryLoad("libxkbregistry.so.0", out _);
+    /// <summary>Does this X server let us in? null: not known (no libX11, or it is on another PC).</summary>
+    public static bool? XServer(string display)
+    {
+        if (!display.StartsWith(':') || !NativeLibrary.TryLoad("libX11.so.6", out var lib)) return null;
+        try
+        {
+            unsafe
+            {
+                var name = Marshal.StringToCoTaskMemUTF8(display); var d = ((delegate* unmanaged<nint, nint>)NativeLibrary.GetExport(lib, "XOpenDisplay"))(name); Marshal.FreeCoTaskMem(name);
+                if (d != 0) ((delegate* unmanaged<nint, int>)NativeLibrary.GetExport(lib, "XCloseDisplay"))(d); return d != 0;
+            }
+        }
+        catch (EntryPointNotFoundException) { return null; }
+    }
+
+    static void Vars(IDictionary<string, string?> e, bool game = false)
+    {
+        Tidy(e, game);
         void Set(string k, string v) { if (!e.TryGetValue(k, out var had) || string.IsNullOrEmpty(had)) e[k] = v; }      // (who sets one himself knows why)
         e["WINEPREFIX"] = making ? New : Prefix;
+        if (e.ContainsKey(StartTrouble.Mark))      // the careful way: what Wine and the graphics parts have to say goes into err.txt; waits as every Linux has them
+        {
+            e["WINEDEBUG"] = "err+all,fixme-all"; e["DXVK_LOG_LEVEL"] = "info"; e["VKD3D_DEBUG"] = "warn"; e["PROTON_NO_NTSYNC"] = "1";
+        }
         // no questions about Mono and Gecko, no entries in his menu; Direct3D by DXVK and vkd3d-proton
-        Set("WINEDLLOVERRIDES", "mscoree,mshtml=;winemenubuilder.exe=d;d3d10core,d3d11,d3d12,d3d12core,dxgi=n,b");
+        e["WINEDLLOVERRIDES"] = Overrides(e.TryGetValue("WINEDLLOVERRIDES", out var had) ? had : null);
         Set("WINEDEBUG", "-all"); Set("DXVK_LOG_LEVEL", "none"); Set("DXVK_LOG_PATH", "none"); Set("VKD3D_DEBUG", "none"); Set("VKD3D_SHADER_DEBUG", "none");
         if (Films is { } film) { e["WINEDLLPATH"] = Path.Combine(Runtime!, "film"); Set("CALYPSO_FFMPEG", film); }
         Set("VKD3D_SHADER_CACHE_PATH", Path.Combine(Paths.Root, "cache", "shaders")); Set("DXVK_STATE_CACHE_PATH", Path.Combine(Paths.Root, "cache", "shaders"));
@@ -63,8 +120,9 @@ static class Wine
         {
             Set("DXVK_HDR", "1");
             if (e.TryGetValue("GAMESCOPE_WAYLAND_DISPLAY", out var g) && !string.IsNullOrEmpty(g)) Set("ENABLE_GAMESCOPE_WSI", "1");      // a Steam Deck, or gamescope on a desktop
-            else if (e.TryGetValue("WAYLAND_DISPLAY", out var w) && !string.IsNullOrEmpty(w) && Environment.GetEnvironmentVariable("CALYPSO_X11") != "1") e.Remove("DISPLAY");      // X11 knows no HDR: Wine then draws by its Wayland driver
+            else if (e.TryGetValue("WAYLAND_DISPLAY", out var w) && !string.IsNullOrEmpty(w) && Wayland && Environment.GetEnvironmentVariable("CALYPSO_X11") != "1") { e.Remove("DISPLAY"); return; }      // X11 knows no HDR: Wine then draws by its Wayland driver
         }
+        if (game) Screen(e);
     }
 
     /// <summary>To start one of our Windows programs; its arguments follow (Os.Arg for paths).</summary>
@@ -133,8 +191,12 @@ static class Wine
         if (look) return; var links = Path.Combine(dir, "dosdevices"); if (Directory.Exists(links)) foreach (var f in Directory.EnumerateFileSystemEntries(links).ToList()) File.Delete(f);
         Directory.Delete(dir, true);
     }
-    /// <summary>--repair: the next start makes it anew.</summary>
+    /// <summary>--repair, and the page after a start that failed: the next start makes it anew.</summary>
     public static void Forget()
+    {
+        lock (gate) { ready = false; failed = null; Gone(); }
+    }
+    static void Gone()
     {
         if (Loader == null) return; if (Any && Server is { } s) RunPlain(s, 10, "-k");
         try { Clear(Prefix, look: true); File.Delete(Stamp); Clear(Prefix); Clear(New); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Log.Write("Wine: " + e.Message); }
@@ -195,7 +257,8 @@ static class Wine
         foreach (var a in new[] { "-c", stdoutPath == stderrPath ? "o=$1; shift 2; exec \"$@\" </dev/null >\"$o\" 2>&1" : "o=$1; e=$2; shift 2; exec \"$@\" </dev/null >\"$o\" 2>\"$e\"", "calypso", stdoutPath, stderrPath }.Concat(Front).Concat(new[] { Loader ?? throw new IOException("no Wine"), Os.Arg(exe) })) p.ArgumentList.Add(a);
         foreach (var a in argv.Skip(1)) p.ArgumentList.Add(Os.Arg(a));
         p.Environment.Clear(); foreach (var (k, v) in env) p.Environment[k] = ours.IsMatch(k) ? string.Join('|', v.Split('|').Select(Os.Arg)) : v;
-        Vars(p.Environment);
+        Vars(p.Environment, true);
+        foreach (var log in new[] { stdoutPath, stderrPath }) try { File.WriteAllText(log, ""); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }      // (sh empties them a moment later: until then the lines of the last game would be taken for this one's)
         var q = Process.Start(p)!; process = Interlocked.Increment(ref lastStarted); started[process] = q; outputs[process] = stdoutPath; return q.Id;
     }
     public static bool Runs(nint process, int ms) => started.TryGetValue(process, out var p) && !p.WaitForExit(ms);

@@ -1,4 +1,4 @@
-/* ---- the computer drivers of Crazy 8, Yellow Jacket, Twister and Dragula (part of tm_newcars_special.cpp) ----
+/* ---- the computer drivers of Crazy 8, Yellow Jacket, Twister, Dragula and Mr. Slam (part of tm_newcars_special.cpp) ----
  * The program's own bots choose a target and drive, but cannot know the reach of these specials. So he decides here when to use them, as a person would: he waits a while after a use, wants one
  * way of using it next (man.next), looks ten times a second whether his chance is there, takes a moment to react, and for the last few seconds before it he takes the wheel himself: straight at his
  * prey, never where a wall is between them. He runs only where his car is driven (at the host); what he does goes out as any player's use does, so every PC works out the same hits.
@@ -10,9 +10,9 @@ constexpr Man MEN[3] = {
     { { 6, 10 },     { .25f, .6f },  4.5f, { 4, 7 }, .22f, { .8f, 1.8f },   { .55f, 1.1f }, { 3, 5 } },
     { { 3, 5 },      { .2f, .45f },  5,    { 3, 5 }, .25f, { .9f, 1.9f },   { .6f, 1.05f }, { 4, 6 } },
     { { 1.5f, 2.5f }, { .1f, .3f },  6,    { 2, 4 }, .5f,  { 1.0f, 2.0f },  { .6f, .95f },  { 5, 7 } } };
-constexpr float NEXT_TO = 1, REST[4] = { 1, 2.7f, 1.4f, 1.6f }, ALONE[4] = { 2.2f, 2.5f, .25f, 1.6f }, FROM[4] = { 260, 260, 340, 320 } /* he takes the wheel from so far, */, LONGER[4] = { 1, 1, 1.6f, 1.2f } /* and for so much longer */;      /* of the four cars: Yellow Jacket hits with every use, Twister has to come close first, Crazy 8's field reaches far enough without that, Dragula wants him ahead */
+constexpr float NEXT_TO = 1, REST[] = { 1, 2.7f, 1.4f, 1.6f, 1.6f, 1.6f }, ALONE[] = { 2.2f, 2.5f, .25f, 1.6f, 1, 1 }, FROM[] = { 260, 260, 340, 320, 260, 260 } /* he takes the wheel from so far, */, LONGER[] = { 1, 1, 1.6f, 1.2f, 1, 1 } /* and for so much longer */;      /* of the five cars, Mr. Slam last (he has to come close, and straight): Yellow Jacket hits with every use, Twister has to come close first, Crazy 8's field reaches far enough without that, Dragula wants him ahead */
 /* Nobody goes on and on at the same car: what his prey has lost (by whomever) fades with EASE a second (the lever for how long he pauses; set by the game's own rounds, st_j31a_p: NORMAL 71 71 62, TWISTED 150 176 89 for Crazy 8, Yellow Jacket, Twister; st_j33_drv_p, Twister with her Spin on TWISTED: 238 271, so she has the Cyclone every second time there and longer pauses); above MUCH he looks for no chance and leaves the wheel alone. That takes the peaks, not the usual round. */
-constexpr float EASE[4][3] = { { .8f, 1.8f, 2 }, { 1.1f, 1.5f, 1.8f }, { 1.2f, 1.4f, 1.4f }, { 1.1f, 1.5f, 1.7f } }, MUCH[4][3] = { { 46, 52, 55 }, { 40, 34, 24 } /* his other weapons and his weight do most of it */, { 42, 42, 40 }, { 44, 42, 40 } }, TWISTER_BACK = 14 /* her weak guns: a computer driver has his next special so soon; a person's comes back as the table says */;
+constexpr float EASE[][3] = { { .8f, 1.8f, 2 }, { 1.1f, 1.5f, 1.8f }, { 1.2f, 1.4f, 1.4f }, { 1.1f, 1.5f, 1.7f }, { 1, 1, 1 }, { 1, 1, 1 } }, MUCH[][3] = { { 46, 52, 55 }, { 40, 34, 24 } /* his other weapons and his weight do most of it */, { 42, 42, 40 }, { 44, 42, 40 }, { 50, 50, 50 }, { 50, 50, 50 } }, TWISTER_BACK = 14 /* her weak guns: a computer driver has his next special so soon; a person's comes back as the table says */;
 float between(const float (&r)[2]) { return r[0] + (r[1] - r[0]) * chance(); }
 uint32_t mind(Game& f, uint32_t v) { return f.virt(v, 0x258); }      /* the program's own driver */
 int level_of(Game& f, uint32_t v) { const uint32_t ai = mind(f, v); const float skill = ai ? rf(ai + 0x7E04u) : .5f; return skill < .3f ? 0 : skill < .6f ? 1 : 2; }
@@ -30,10 +30,12 @@ Sight sight(Game& f, const Special& s)
     o.v = v; o.r = place(v) - place(me); o.l = len(o.r) + .01f; o.way = o.r * (1 / o.l); o.c = dot(o.way, front(me)); o.vel = speed(v); o.off = dot(o.vel - speed(me), o.way); o.pace = dot(speed(me), front(me)); return o;
 }
 bool quick(const Sight& o) { return len(o.vel) > 40; }
+bool mn_worth(Game& f, const Special& s, uint32_t e, float l, int next);      /* tm_newcars_minion_special.inc */
 /* Is there use in it now? next: 0 the attack itself, 1 the alternate one, 2 the one to the rear (3: Yellow Jacket's ram, that needs no button). hold: how long the button. */
 bool worth(Game& f, const Special& s, const Man& m, const Sight& o, int next, float& hold)
 {
     const float after = o.l + (o.off > 0 ? o.off : 0);      /* where he is in a second, if he flees */
+    if (s.car == MINION) { hold = 0; return mn_worth(f, s, o.v, o.l, next); }
     if (s.car == CRAZY8) {
         if (next == 1) { hold = between(m.charge); return o.c > .82f && after < SURGE_REACH - 10; }      /* he has to be there still when the charge is let go */
         hold = between(m.held); return o.l < LINK_REACH - 5 && after < LINK_REACH + 20; }
@@ -49,6 +51,11 @@ bool worth(Game& f, const Special& s, const Man& m, const Sight& o, int next, fl
         if (next == 2) return o.c < -.9f && level && o.l > 30 && o.l < SKULL_MOST + .5f * WHIP && comes > 20 && free_line(f, place(s.veh) + V3{ 0, 0, 3 }, place(o.v) + V3{ 0, 0, 3 });      /* he follows us: the skull waits in his way */
         if (next == 1) return o.c > .9f && level && o.l > 40 && o.l < 280 && o.off < 90 && !ahead(f, s.veh, unit(V3{ o.r.x, o.r.y, 0 }), o.l + 130);      /* straight at him, and beyond him there is road enough to stop */
         return o.c > .86f && std::fabs(o.r.z) < 16 && o.l > 28 && after < SKULL_MOST + .5f * WHIP + (o.pace > 0 ? .6f * o.pace : 0) && free_line(f, place(s.veh) + V3{ 0, 0, 3 }, place(o.v) + V3{ 0, 0, 3 }); }
+    if (s.car == SLAM) {
+        hold = 0; if (next == 2) return false; const V3 eye = place(s.veh) + V3{ 0, 0, 4 }, there = place(o.v) + V3{ 0, 0, 3 }, y = front(s.veh); const V3 across = o.vel - y * dot(o.vel, y);
+        if (next == 0) return o.c > .93f && std::fabs(o.r.z) < 5 && o.l < 38 && o.l + o.off * .5f < 48 && len(across) * lim(o.l / 90, 0, .5f) < 7 && free_line(f, eye, there);      /* the lunge reaches him, and he is not past the bucket by then */
+        const float reach = o.l + o.off * (o.l / TEAR + .65f); if (o.c < .95f || o.l < 30 || o.l > 112 || reach > 118 || len(across) > 38 || std::fabs(o.r.z) > 4 + .16f * o.l) return false;      /* on the road, on the way of the crack, and still there when it comes */
+        return on_road(f, o.v) && free_line(f, eye, there); }
     hold = 0; const V3 me = speed(s.veh);
     if (next == 2) {      /* does he drive into the devil that stays behind us, while it stands there? */
         const V3 p = place(s.veh) - front(s.veh) * DEVIL_BEHIND; if (o.c > -.7f || o.l > 110 || dot(o.vel, o.way) > -25) return false;
@@ -84,10 +91,10 @@ bool bot_press(Game& f, Special& s, float d)
     else if ((w.look -= d) > 0) return false;
     w.look = .1f; const uint32_t e = nearest(f, s.veh, 280); if (!e) { w.keen = 0; return false; } w.prey = handle(f, e); const Sight o = sight(f, s); if (!o.v) { w.keen = 0; return false; }
     float hold = 0; int plan = -1;
-    if (s.car != CRAZY8 && worth(f, s, m, o, 2, hold)) plan = 2;                             /* somebody behind him: that comes first, it is there and gone */
+    if (s.car != CRAZY8 && s.car != SLAM && worth(f, s, m, o, 2, hold)) plan = 2;                             /* somebody behind him: that comes first, it is there and gone */
     else if (w.next < 3 && worth(f, s, m, o, w.next, hold)) plan = w.next;
     else if (s.car == TWISTER && quick(o) && worth(f, s, m, o, 1, hold)) plan = 1;           /* nobody spins into one who drives past */
-    else if (s.think < -4 && !(s.car == TWISTER && !w.next && w.run > 0) /* she is on her way to a Spin: the Cyclone reaches four times as far and would come first every time (st_j33a_p, TWISTED: 5 uses, 5 Cyclones) */ && worth(f, s, m, o, w.next ? 0 : 1, hold)) plan = w.next ? 0 : 1;      /* not his plan, but he has waited long enough */
+    else if ((s.think < -4 || (s.car == SLAM && w.next && s.think < -1.2f) /* far planned, but somebody is near: at once; the other way he waits, or the far one comes first every time */) && !(s.car == TWISTER && !w.next && w.run > 0) /* she is on her way to a Spin: the Cyclone reaches four times as far and would come first every time (st_j33a_p, TWISTED: 5 uses, 5 Cyclones) */ && worth(f, s, m, o, w.next ? 0 : 1, hold)) plan = w.next ? 0 : 1;      /* not his plan, but he has waited long enough */
     s.think -= .1f;
     if (plan < 0) { w.keen = 0; return false; }
     if (!w.keen) { w.keen = 1; w.act = between(m.react) * (w.run > 0 ? .3f : 1); return false; }      /* at the wheel he has waited for it */
@@ -173,7 +180,7 @@ void at_the_wheel(Game& hook, Special& s, float d)
         if (speed(v).z > -40 || p.z > r.stood.z) { r.stood = p; r.let = w.run > 0 || r.brake > 0 || r.out > 0 ? 0 : r.since; } r.was = p; }
     r.since += d; if (s.car == TWISTER && s.recharge != TWISTER_BACK) { s.recharge = TWISTER_BACK; wf(v + V_REGAIN, TWISTER_BACK); } Game f(hook.c, 0x600); const uint32_t ai = mind(f, v); if (!pad || !ai) return; const Man& m = man_of(f, v);
     if (const uint32_t e = object(f, w.prey)) { const float h = rf(e + V_HEALTH); if (r.prey == w.prey && h < r.had) r.lost += r.had - h; r.prey = w.prey; r.had = h; } r.lost = lim(r.lost - EASE[s.car][level_of(f, v)] * d, 0, 1.5f * MUCH[s.car][level_of(f, v)]);
-    const bool busy = s.car == CRAZY8 ? s.st == CHARGE : s.car == TWISTER ? link(s.st) || s.st == CYCLONE : s.car == DRAGULA ? s.st == TURBINE : s.st == HOLD;      /* a use that is won by driving on */
+    const bool busy = s.car == CRAZY8 ? s.st == CHARGE : s.car == TWISTER ? link(s.st) || s.st == CYCLONE : s.car == DRAGULA ? s.st == TURBINE : s.car == SLAM ? s.st == S_LUNGE : s.st == HOLD;      /* a use that is won by driving on */
     const int mode = (int)rd(ai + 0x7B60u); if (w.idle > 0) w.idle -= d;
     const bool free = !shocked(v) && mode != 2 /* he fetches health */ && mode != 0x12 && rf(v + V_HEALTH) > 0; const V3 me = speed(v), flat{ me.x, me.y, 0 }; const float fast = len(flat);
     const auto stop = [&](const char* why) { if (s_log) { const V3 p = place(v); tell("player %u, a computer driver, lets go of the wheel at %.0f %.0f %.0f, %.0f ft/s: %s", player(v), p.x, p.y, p.z, fast, why); } w.run = 0; r.brake = r.out = 0; r.since = 0; w.idle = between(m.idle) * ALONE[s.car]; w.slow = w.sees = 0; if (free) onward(f, v, ai); };
@@ -186,7 +193,7 @@ void at_the_wheel(Game& hook, Special& s, float d)
     {   const V3 y = front(v), p = place(v); const float yaw = std::atan2(y.x, y.y); float by = yaw - r.yaw; by -= 6.28319f * std::round(by / 6.28319f); r.yaw = yaw; if ((r.calm -= d) < 0) r.again = 0;
         if (shocked(v) || rf(v + V_HEALTH) <= 0 || (s.car == TWISTER && link(s.st)) || len(p - r.from) > 45) { r.from = p; r.turned = r.still = 0; }
         else { r.still += d; r.turned = lim(r.turned + std::fabs(by) - .3f * d, 0, 99); if (r.turned < .02f) r.still = 0; }
-        r.went |= fast > 15; if (r.went && fast < 4 && r.out <= 0 && !shocked(v) && rf(v + V_HEALTH) > 0 && s.st != HOLD) r.stands += d; else r.stands = 0;
+        r.went |= fast > 15; if (r.went && fast < 4 && r.out <= 0 && !shocked(v) && rf(v + V_HEALTH) > 0 && (s.car == SLAM ? s.st < LINK_A : s.st != HOLD)) r.stands += d; else r.stands = 0;
         /* The program's driver stops beside a target that stands and shoots, and he turns towards it: with somebody near and in sight he is only led away after much longer (st_j33a_p, map 0: led away from our parked car for 16 to 31 s, again and again) */
         bool stuck = r.out <= 0 && ((r.turned > 4.2f && r.still > 1.2f) || r.stands > 2.5f); if (stuck && r.turned < 9 && r.stands < 8) { stuck = false; if ((r.busy -= d) <= 0) { r.busy = .3f; stuck = !nearest(f, v, FIGHT); } }
         if (stuck) {

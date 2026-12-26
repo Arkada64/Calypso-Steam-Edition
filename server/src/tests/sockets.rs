@@ -279,6 +279,42 @@ fn on_all_addresses() {
 }
 
 #[test]
+fn the_banned() { timed(|_| {
+    let file = std::env::temp_dir().join(format!("calypso-server-banned-{}", std::process::id()));
+    std::fs::write(&file, "\u{feff}# nobody yet\r\n").unwrap();
+    let (mut n, p) = open(HOME.into(), Version::default());
+    n.ban(Some(file.clone()), None);
+    spawn(move || n.run());
+    let come = |from: [u8; 4], name: &str| {
+        let mut s = dial(from.into(), p).unwrap(); s.set_read_timeout(Some(MS(30_000))).unwrap();
+        s.write_all(&reply(HELLO, 9, &Out(hello(TITLE, name, "")))).unwrap();
+        let r = read(&mut s).unwrap();
+        if r.0 == REFUSED { assert_eq!(r.1, Out::default().u32(9).u32(E_BANNED).u32(0).blob(b"rude, twice").0); assert!(ended(&mut s)); }
+        (r.0 == HELLO_ACK, s)
+    };
+    let here = |s: &mut TcpStream| { s.write_all(&reply(0x7F, 5, &Out::default())).is_ok() && read(s).is_ok() };
+    let (him, brother, other) = ([127, 0, 0, 2], [127, 0, 0, 2], [127, 0, 0, 3]);
+    let ((a, mut s), (b, mut t), (c, mut u)) = (come(him, "BadGuy"), come(brother, "Brother"), come(other, "BadGuy2"));
+    assert!(a && b && c && here(&mut s) && here(&mut t) && here(&mut u));
+    // he is put out while he plays, with his house, whatever the name's letters; somebody else with nearly his name stays
+    std::fs::write(&file, "# who and why\r\n  BADGUY   forever rude, twice\r\nn\u{e9} a name\r\n").unwrap();
+    sleep(MS(2500));
+    assert!(ended(&mut s) && ended(&mut t) && here(&mut u));
+    // he does not come back: not with his name, not with another one, not with his name from elsewhere; and there his house is known, too
+    let elsewhere = [127, 0, 0, 4];
+    assert!(come(elsewhere, "Friend").0);
+    for (from, name) in [(him, "BadGuy"), (him, "GoodGuy"), (elsewhere, "badguy"), (elsewhere, "Friend")] { assert!(!come(from, name).0, "{name}"); }
+    assert!(come(other, "Axel").0);
+    // an empty file, or none: somebody is writing it
+    std::fs::write(&file, "").unwrap(); sleep(MS(1300)); assert!(!come(him, "GoodGuy").0);
+    std::fs::remove_file(&file).unwrap(); sleep(MS(1300)); assert!(!come(him, "BadGuy").0);
+    // off the list: he and his house may come again
+    std::fs::write(&file, "# nobody\n").unwrap(); sleep(MS(1300));
+    assert!(come(him, "GoodGuy").0 && come(him, "BadGuy").0 && here(&mut u));
+    std::fs::remove_file(&file).unwrap();
+}) }
+
+#[test]
 fn the_right_version() { timed(|_| {
     let file = std::env::temp_dir().join(format!("calypso-server-version-{}", std::process::id()));
     std::fs::write(&file, "\u{feff}1.2.0\r\nanything else\r\n").unwrap();

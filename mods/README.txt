@@ -39,7 +39,7 @@ To make one
       The file balance_names.csv appears here after the
       first match and lists all of them with the value
       the game has.
-      Crazy 8, Yellow Jacket, Twister and Dragula are in
+      Crazy 8, Yellow Jacket, Twister, Dragula and Mr. Slam are in
       it, too:
       CRAZY8_INITIAL_HEALTH, crazy8 - SpecialRegenTime ..
 

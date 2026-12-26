@@ -1,6 +1,6 @@
 # Calypso on Linux and the Steam Deck
 
-This is the first version of Calypso for Linux. It is the same game with the same parts as on Windows, in one file: an AppImage.
+Calypso for Linux is the same game with the same parts as on Windows, in one file: an AppImage.
 
 We have tried it on Linux from the setup into a match, but only on a computer without a real graphics card, without a screen and without speakers. So we do not know yet how fast it runs on your PC or on a Steam Deck, and something may go wrong. Please tell us both: when it works, and when it does not.
 
@@ -28,11 +28,11 @@ Keep the AppImage. It is what you start every time.
 
 ## Steam Deck: play in Gaming Mode
 
-Do this when the game has run once in Desktop Mode.
+You need Desktop Mode to download the file, allow it to run and add it to Steam. After that the setup and the game start from Gaming Mode, too.
 
 1. Open Steam in Desktop Mode. Choose **Games**, then **Add a Non-Steam Game**, then **Browse**, and pick the AppImage.
 2. Do not switch on a compatibility tool for it. Calypso brings its own.
-3. Go back to Gaming Mode and start it from your library.
+3. Go back to Gaming Mode and start it from your library. If the game does not start, Calypso says why.
 
 ## Updates
 

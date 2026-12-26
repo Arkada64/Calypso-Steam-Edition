@@ -26,6 +26,9 @@ pub const E_NO_HELLO: u32 = 7;
 pub const E_NAME_TAKEN: u32 = 8;
 /// Another version of the game than the server's; behind the code comes the wanted one (length u16, text).
 pub const E_VERSION: u32 = 10;
+/// He is kept out (banned.rs); behind the code comes for how many seconds yet (u32, 0: for good) and why (length u16, text). To the games before 1.1.5 it is a refusal like any other: they say that the server
+/// cannot be reached.
+pub const E_BANNED: u32 = 11;
 
 /// No frame of ours has a longer body: who sends one does not speak our language.
 pub const MAX_BODY: usize = 1024;

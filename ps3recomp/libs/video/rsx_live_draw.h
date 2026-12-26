@@ -206,6 +206,46 @@ typedef struct rsx_jet { float at[3], way[3], length, heat, age; uint32_t seed; 
 #define RSX_JETS 8
 void rsx_live_draw_skulls_prepare(void);             /* one may come: its file and pipelines are read and made on a thread of their own */
 int  rsx_live_draw_skulls(uint32_t frame, const rsx_skull* s, int n, const rsx_jet* j, int m);      /* all of the title's frame with that number. 1: they are drawn; 0: they cannot be, the hooks draw them with particles */
+/* The road that Mr. Slam breaks (rsx_quake.h): a blow of his bucket, a star of cracks with a crown of slabs, dust, sparks and stones; and the crack that tears along the road. Feet, z up, seconds. */
+typedef struct rsx_blow {
+    float at[3], up[3], way[3];           /* where it hits the ground, the way up from the ground there, the way he looks */
+    float strength, age;                  /* .3 an empty bucket .. 1; since it hit: from 0 until it is 14, then it is gone */
+    uint32_t seed;                        /* one for its whole life */
+    float shade;                          /* 0 the sun gets there .. 1 it stands in the shade of a house */
+    int   ground;                         /* as rsx_crack */
+} rsx_blow;
+typedef struct rsx_crack {
+    float path[17][3], up[17][3];         /* points on the ground, one every 7.5 ft, the way it tears; the way up from the ground at each */
+    float width, reach, age, gone;        /* ft (10 to 14); how far its front has torn, ft; since it began; 0..1 the slabs sink back, 1..2 the crack itself fades; left at 1 it fades by its age, from 12.5 to 16.8 s */
+    int   ground;                         /* 0 road, 1 earth, 2 sand, 3 grass, 4 stone floor */
+    uint32_t seed;                        /* one for its whole life */
+    float shade[17];                      /* as rsx_blow, at each point */
+} rsx_crack;
+#define RSX_BLOWS 12      /* of more the youngest are taken */
+#define RSX_CRACKS 6
+void rsx_live_draw_quakes_prepare(void);             /* one may come: patterns and pipelines are made on a thread of their own */
+int  rsx_live_draw_quakes(uint32_t frame, const rsx_blow* b, int n, const rsx_crack* c, int m);   /* all of the title's frame with that number. 1: they are drawn; 0: they cannot be, the hooks draw them with particles */
+/* Minion's first special, the four horsemen (rsx_riders.h), and his second one, the Mark of the Beast (rsx_mark.h). Feet, z up, seconds. How to feed them: our notes. which: 0 white, 1 red, 2 black, 3 death. */
+typedef struct rsx_rider {
+    float at[3], way[3], up[3];           /* the ground under the middle of the horse; the way he rides; the way up from the ground there */
+    float size, stride, age, gone;        /* 0: his own (1, the last one 1.5); how many strides he has done, 0: worked out from his age; since he left the barrel; 0..1 he bursts */
+    int which; uint32_t seed;             /* one for his whole life, another for each shot */
+} rsx_rider;
+typedef struct rsx_muzzle { float at[3], way[3]; float strength, age; int which; uint32_t seed; float tank[3]; } rsx_muzzle;      /* the mouth of the barrel, the way it points; .7 the first three, 1 the last; since the shot, to 1.9; the ground under the tank's middle (all 0: no dust there) */
+typedef struct rsx_hit { float at[3], up[3]; float strength, age; int which; uint32_t seed; } rsx_hit;      /* the ground where he bursts; since then, to 4.5 */
+typedef struct rsx_hoof { float at[3], up[3], way[3]; float age; int which; } rsx_hoof;      /* prints of the hoofs, to 3 s; none given: they are worked out here from the strides */
+typedef struct rsx_mark {
+    float at[3], up[3], heading, radius;  /* the ground in its middle, the way up from the ground there, the way one point of the star shows (radians), 18 */
+    float shell, drawn, suck, burst, cool;/* since the shot; 0..1 how much of the star is drawn (.7 to 1.7 s); 0..1 how much is sucked in (1.7 to 1.9); since hell opened (at 1.9 s), below 0: not yet; 0..1 how far the crack has cooled (2.9 to 9 s) */
+    float roof; int ground; uint32_t seed;/* how high a ceiling is over it, 0: none; as rsx_crack; one for its whole life */
+    float from[3];                        /* the mouth of the barrel, where the shell's trail begins (all 0: none) */
+} rsx_mark;
+typedef struct rsx_followed { float eye[3], car[3]; } rsx_followed;      /* one player's view: the camera's eye; the ground (or the middle) of the car it follows */
+void rsx_live_draw_followed(uint32_t frame, const rsx_followed* f, int n);      /* the views of the title's frame with that number, at most 4, in any order (each is known by its eye): so that whoever is hit sees his own car before the fire. Every frame in which a mark or a hit is there; not said: the car is taken to stand in the fire's middle */
+void rsx_live_draw_riders_prepare(void);             /* one of the two may come: patterns and pipelines are made on a thread of their own (either call makes both) */
+void rsx_live_draw_marks_prepare(void);
+int  rsx_live_draw_riders(uint32_t frame, const rsx_rider* r, int n, const rsx_muzzle* z, int m, const rsx_hit* h, int k, const rsx_hoof* f, int nf);      /* all of the title's frame with that number, with none left too until 3 s after the last (the prints). At most 12 of each. 1: they are drawn; 0: they cannot be, the hooks draw them with particles */
+int  rsx_live_draw_marks(uint32_t frame, const rsx_mark* m, int n);      /* the same; at most 4 */
 int  rsx_live_draw_tm_gpufx(void);                   /* the title's finishing pass runs on the graphics card (LD_TM_GPUFX): without it the last three do nothing */
 void rsx_live_draw_live_fps_limit(int fps);          /* 0 = off, -1 = as many as the screen shows */
 void rsx_live_draw_present_mode(int mode);           /* 0 at once, 1 V-Sync, 2 every second step of the screen, 3 a variable refresh rate */

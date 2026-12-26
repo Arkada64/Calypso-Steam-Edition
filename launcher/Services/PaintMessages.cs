@@ -102,7 +102,7 @@ public sealed partial class Bridge
     static PaintException Odd(string what) => new("The Paint Shop asked for something Calypso cannot do (" + what + "). Nothing was changed.");
     static long Whole(JsonNode? n, long least, long most, string what) => n is JsonValue v && v.TryGetValue<long>(out var i) && i >= least && i <= most ? i : throw Odd(what);
     static string Design(JsonObject a, string key) => Str(a, key) is { } s && PaintStore.IsId(s) ? s : throw Odd("the number of the design");
-    static int Type(JsonObject a) { int t = (int)Whole(a["type"], 900, 931, "the car"); return PaintFiles.Cars.Any(c => c.Type == t) ? t : throw Odd("the car"); }
+    static int Type(JsonObject a) { int t = (int)Whole(a["type"], 900, 1027, "the car"); return PaintFiles.Cars.Any(c => c.Type == t) ? t : throw Odd("the car"); }
     static int[] Pads(JsonObject a) => a["pads"] is JsonArray { Count: <= 4 } l ? l.Select(p => (int)Whole(p, 0, 3, "the player")).Distinct().ToArray() : throw Odd("the players");
     static string Rgb(JsonNode? n) => n is JsonArray { Count: 3 } l ? string.Concat(l.Select(c => Whole(c, 0, 255, "a colour").ToString("x2"))) : throw Odd("a colour");
 

@@ -1,11 +1,13 @@
 /*
- * Crazy 8, Yellow Jacket, Twister and the Dragula: who they are, and their files (the idea stands in tm_newcars.h). BCUS98106 1.06.
+ * The added cars (tm_newcars_list.h): who they are, and their files (the idea stands in tm_newcars.h). BCUS98106 1.06.
  *
  * Files: <Calypso>\newcars\<car>\<path under USRDIR>, made by the setup from our part and the player's own disc. newcars.stamp, written last, holds the number of the set and every file with its
  * length. Only a whole set of this program's own number is used: a file that is missing or cut short means loading for ever, one that is too large overwrites the next car, one of another set has
  * other hit boxes than on the other players' PCs. A car without files is in no menu here; driven by somebody else he wears his lender's body.
- * Tests: TM_NEWCAR_BOTS=<letters> the computer drivers' cars by place: 0 1 2 3 ours, a..y the game's 900..924, - as drawn. TM_NEWCAR=<letter> the player at this PC, whatever was chosen. Both: @<file> = the
- * letters stand in there and are read each time somebody gets a car.
+ * Tests: TM_NEWCAR_BOTS=<letters> the computer drivers' cars by place: 0 .. 9 ours by their place in the list, A..Z the next ones (stand-ins, too), a..y the game's 900..924, - as drawn. TM_NEWCAR=<letter> the player at
+ * this PC, whatever was chosen; + car 960, a number we do not know. Both: @<file> = the letters stand in there and are read each time somebody gets a car.
+ * TM_CAR_STANDINS=<row>,<row>.. (28,32,50,100,127): under these rows stand copies of our cars, in turn, called TEST <row>, with the lender's model in the menus: high rows tried without files. <row>:<n> = a copy of the
+ * n-th of the list. A row that one of ours has gets the copy in his place. Never shipped on.
  * With one of them files without a stamp are taken, too. TM_NEWCARS_DIR: another folder than newcars\ beside or above the program.
  */
 #ifdef _WIN32
@@ -42,19 +44,82 @@ float (*tm_newcar_balance)(const char* name, float own, bool whole);
 namespace {
 constexpr uint32_t CARS = 0x012BB0F0u /* the vehicle of each of the 16 places */, PLAYERS = 0x01695380u, HERE = 0x01695300u /* the players at this PC, 4 pointers */, HERE_N = 0x01220A94u, MODE = 0x016519D5u;
 constexpr uint32_t V_NUMBER = 0x68u, V_ROW = 0x6Cu, V_STATE = 0x8Cu /* 4: its files are in */, P_WANT = 0x124u /* the car he chose */, P_HAS = 0x138u /* the one that was made */;
-#define CAR(k, lender, file, pre, name) { tm_newcar_type(k), k, lender, file, pre, 2, k_newcar_rows[k].size, k_newcar_rows[k].health, k_newcar_rows[k].recharge, name, false, 0, 0 }
-TmNewCar s_cars[TM_NEWCARS] = { CAR(0, 914, "crazy8", "c8", u"Crazy 8"), CAR(1, 910, "yjacket", "yj", u"Yellow Jacket"), CAR(2, 901, "twister", "twi", u"Twister"), CAR(3, 910, "dragula", "dra", u"Dragula") };
-#undef CAR
 
+/* ---- the list ---- */
+constexpr TmNewCarRows NO_ROWS = [] { constexpr float O = __builtin_nanf(""); TmNewCarRows r = { O, O, O, -1, O, O, {}, {}, {}, {}, {} }; for (float& f : r.explosion) f = O; for (float& f : r.handling) f = O; for (float& f : r.wheels) f = O; for (float& f : r.feelers) f = O; for (float& f : r.camera) f = O; return r; }();      /* everything is the lender's */
+constexpr uint32_t OWN_ROWS = sizeof newcar_numbers::ROWS / sizeof *newcar_numbers::ROWS; static_assert(OWN_ROWS <= TM_NEWCARS, "more rows than cars");
+constexpr const TmNewCarRows& rows_of(uint32_t like) { return like < OWN_ROWS ? newcar_numbers::ROWS[like] : NO_ROWS; }
+TmNewCarRows s_rows[TM_NEWCARS];      /* the same, changed by a mod: balance() */
+constexpr TmNewCarEntry UNKNOWN = { .number = 0, .show = 0, .lender = 910, .file = "", .pre = "", .name = u"New Car", .balance = "", .balance_small = "" };      /* a number that is not in the list: the lender must be the same on every PC */
+TmNewCar s_cars[TM_NEWCARS_MOST]; uint8_t s_k_of[TM_ROWS]; char16_t s_test_names[TM_ROWS][10];
+void put_car(uint32_t k, uint32_t number, const TmNewCarEntry& e, uint32_t like)
+{
+    const TmNewCarRows& r = rows_of(like); s_cars[k] = { number, k, e.lender, &e, like, e.file, e.pre, 2, tm_is_number(r.size) ? r.size : 1.f, r.health, r.recharge, e.name, false, 0, 0, ~0u, false }; s_k_of[number - 900u] = (uint8_t)k;
+}
+uint32_t make_list()
+{
+    memset(s_k_of, 0xFF, sizeof s_k_of); uint32_t n = 0; for (uint32_t i = 0; i < TM_NEWCARS; i++) { s_rows[i] = rows_of(i); put_car(n++, k_newcar_list[i].number, k_newcar_list[i], i); }
+    if (const char* s = getenv("TM_CAR_STANDINS")) for (uint32_t turn = 0; *s;) {
+        char* e; const unsigned long row = strtoul(s, &e, 10); if (e == s) break; unsigned long like = turn++ % (TM_NEWCARS < 5u ? TM_NEWCARS : 5u); if (*e == ':') like = strtoul(e + 1, &e, 10); s = *e == ',' ? e + 1 : e;
+        if (row < 25u || row >= TM_ROWS || like >= TM_NEWCARS) { fprintf(stderr, "[newcars] no stand-in under row %lu: rows 25..127, cars 0..%u\n", row, TM_NEWCARS - 1u); continue; }
+        const uint32_t k = s_k_of[row] != 0xFFu ? s_k_of[row] : n++; put_car(k, 900u + (uint32_t)row, k_newcar_list[like], (uint32_t)like); s_cars[k].test = true;
+        char t[10]; snprintf(t, sizeof t, "Test %lu", row); for (uint32_t i = 0; i < sizeof t; i++) s_test_names[row][i] = (char16_t)t[i]; s_cars[k].name = s_test_names[row];
+        fprintf(stderr, "[newcars] a stand-in for tests: car %lu is a copy of %s\n", 900u + row, k_newcar_list[like].file); }
+    uint32_t more = n; for (uint32_t row = 25; row < TM_ROWS; row++) if (s_k_of[row] == 0xFFu && more < TM_NEWCARS_MOST) put_car(more++, 900u + row, UNKNOWN, ~0u);
+    return n;
+}
+}   // namespace
+uint32_t tm_newcars_n = make_list();
+uint32_t tm_newcar_k(uint32_t type) { const uint32_t k = type - 900u < TM_ROWS ? s_k_of[type - 900u] : 0xFFu; return k == 0xFFu ? ~0u : k; }
+uint32_t tm_newcar_type(uint32_t k) { return k < TM_NEWCARS_MOST && s_cars[k].entry ? s_cars[k].type : 0; }
+uint32_t tm_newcar_show(uint32_t k) { return k < tm_newcars_n ? s_cars[k].show : ~0u; }
+uint32_t tm_newcar_menu_row(uint32_t k) { return tm_newcar_show(k) != ~0u ? s_cars[k].show : k < TM_NEWCARS_MOST ? s_cars[k].lender - 900u : 10u; }
+uint32_t tm_newcar_rows_end(void) { static const uint32_t end = [] { uint32_t e = 28u; for (uint32_t k = 0; k < tm_newcars_n; k++) e = std::max(e, s_cars[k].type - 900u + 1u); return e; }(); return end; }
+const TmNewCarRows& tm_newcar_rows(uint32_t k) { return k < TM_NEWCARS_MOST && s_cars[k].like < OWN_ROWS ? s_rows[s_cars[k].like] : NO_ROWS; }
+
+/* All 17 tables of the program that are read by vehicle+0x6C: the lender's row, then the own numbers. Called each time a car is made (1DAD9C, right after +0x6C is set), not at the start of the
+ * program: a server's or a mod's numbers go into the game's own rows and are ours from then on, too. Each word is stored once and only when it is a new one, so a car of the same kind that is
+ * driving at that moment never sees half a row.
+ * files = false: a PC without this car's files. He drives, rams and explodes like himself there, too; only what belongs to the body is the lender's, whose body he wears: height, springs, wheels,
+ * corners, views. */
+static void newcar_rows(const TmNewCar& c)
+{
+    const bool files = c.files; char name[16] = {}; for (uint32_t i = 0; i < 15u && c.name[i]; i++) name[i] = (char)c.name[i];
+    static constexpr struct { uint32_t base, size; } TAB[17] = { {0x00F37FB0u, 0x8u}, {0x00F38074u, 0x10u}, {0x00F382B8u, 0xC0u}, {0x00F3AE08u, 0x40u}, {0x00F3B410u, 0x90u}, {0x00F3C788u, 0x4u}, {0x00F3C960u, 0x40u}, {0x00F46A40u, 0x10u}, {0x00F473C4u, 0x4u}, {0x00F4748Cu, 0x4u}, {0x00F474F0u, 0x28u}, {0x00F478D8u, 0x4u}, {0x00F4793Cu, 0x4u}, {0x00F479A0u, 0x4u}, {0x00F47DF0u, 0x20u}, {0x00F5379Cu, 0x10u}, {0x00F53920u, 0x4u} };
+    const TmNewCarRows& r = tm_newcar_rows(c.k);
+    for (const auto& t : TAB) {
+        const float* own = nullptr; uint32_t body = 0;                       /* body: these words only with the car's own files (one bit each) */
+        switch (t.base) {
+        case 0x00F382B8u: own = files ? r.camera : nullptr; break;
+        case 0x00F3AE08u: own = r.handling; body = 1u << 11 | 1u << 12; break;
+        case 0x00F3B410u: own = files ? r.wheels : nullptr; break;
+        case 0x00F3C960u: own = files ? r.feelers : nullptr; break;
+        case 0x00F4793Cu: own = &r.turbo_use; break;
+        case 0x00F479A0u: own = &r.hack_time; break;
+        case 0x00F47DF0u: own = r.explosion; break;
+        }
+        const auto ours = [&](uint32_t i, uint32_t& w) { uint32_t o; __builtin_memcpy(&o, &own[i], 4); if ((o & 0x7FFFFFFFu) <= 0x7F800000u) w = o; };      /* O is told by its bits, whatever the compiler thinks of NaN */
+        const uint32_t from = t.base + t.size * (c.lender - 900u), to = t.base + t.size * tm_newcar_far(c.k);      /* wraps: that is the trick */
+        for (uint32_t i = 0; i < t.size / 4u; i++) {
+            uint32_t w = vm_read32(from + 4u * i);
+            if (t.base == 0x00F38074u) w = (uint32_t)(uint8_t)name[4 * i] << 24 | (uint32_t)(uint8_t)name[4 * i + 1] << 16 | (uint32_t)(uint8_t)name[4 * i + 2] << 8 | (uint8_t)name[4 * i + 3];
+            else if (t.base == 0x00F473C4u && r.ram_size >= 0) w = (uint32_t)r.ram_size;
+            else if (own && (files || !(i < 32u && body >> i & 1u))) ours(i, w);
+            if (vm_read32(to + 4u * i) != w) vm_write32(to + 4u * i, w);
+        }
+    }
+}
+
+namespace {
 /* A mod's balance.csv changes ours by names like the game's own: CRAZY8_INITIAL_HEALTH, crazy8 - SpecialRegenTime, .. - HackTime, .. - RamSize. Online the program's numbers count, for everybody. */
 void balance()
 {
-    static constexpr const char* NAME[TM_NEWCARS][2] = { { "CRAZY8", "crazy8" }, { "YELLOWJACKET", "yellowjacket" }, { "TWISTER", "twister" }, { "DRAGULA", "dragula" } };
-    if (tm_newcar_balance) for (TmNewCar& c : s_cars) {
-        const TmNewCarRows& own = k_newcar_rows[c.k]; TmNewCarRows& now = s_newcar_rows[c.k];
-        const auto of = [&](int how, const char* what, float v, bool whole) { return tm_newcar_balance((std::string(NAME[c.k][how]) + what).c_str(), v, whole); };
-        c.health = now.health = std::max(1.f, of(0, "_INITIAL_HEALTH", own.health, true)); c.recharge = now.recharge = of(1, " - SpecialRegenTime", own.recharge, false);
-        now.hack_time = of(1, " - HackTime", own.hack_time, false); now.ram_size = std::clamp((int)of(1, " - RamSize", (float)own.ram_size, true), 0, 5); }
+    if (tm_newcar_balance) for (uint32_t i = 0; i < OWN_ROWS; i++) {
+        const TmNewCarEntry& e = k_newcar_list[i]; const TmNewCarRows& own = rows_of(i); TmNewCarRows& now = s_rows[i];
+        const auto of = [&](int how, const char* what, float v, bool whole) { return !tm_is_number(v) ? v : tm_newcar_balance((std::string(how ? e.balance_small : e.balance) + what).c_str(), v, whole); };
+        now.health = of(0, "_INITIAL_HEALTH", own.health, true); if (now.health < 1.f) now.health = 1.f; now.recharge = of(1, " - SpecialRegenTime", own.recharge, false);
+        now.hack_time = of(1, " - HackTime", own.hack_time, false); now.ram_size = own.ram_size < 0 ? -1 : std::clamp((int)of(1, " - RamSize", (float)own.ram_size, true), 0, 5); }
+    for (uint32_t k = 0; k < tm_newcars_n; k++) { const TmNewCarRows& r = tm_newcar_rows(k); s_cars[k].health = r.health; s_cars[k].recharge = r.recharge; }
 }
 
 uint32_t player_at(uint32_t n) { return PLAYERS + 0x200u * n; }
@@ -119,34 +184,37 @@ void find_files(bool test)
     const fs::path dir = folder(test); if (dir.empty()) return;      /* a Calypso without them */
     struct Got { std::vector<std::pair<std::string, std::string>> files; std::string why; bool near_ = false, far_ = false; uint64_t ui[2] = {}; } got[TM_NEWCARS];
     const auto take = [&](uint32_t k, const char* path, uint64_t rest, uint64_t large) {      /* the places of the game's own cars in its memory */
-        Got& g = got[k]; const std::string p = key_of(path), name = std::string(s_cars[k].file) + ".psarc"; const auto fits = [&](uint64_t a, uint64_t b) { if (rest > a || large > b) g.why = p + " is too large"; };
+        Got& g = got[k]; const std::string p = key_of(path), name = std::string(k_newcar_list[k].file) + ".psarc"; const auto fits = [&](uint64_t a, uint64_t b) { if (rest > a || large > b) g.why = p + " is too large"; };
         if (p == "cars/" + name) g.near_ = true, fits(3300000, 7339000); else if (p == "rcars/" + name) g.far_ = true, fits(1110000, 2620000); else if (p == "ui/" + name) g.ui[0] = rest, g.ui[1] = large;
-        const std::string host = text_of(dir / s_cars[k].file / path); if (host.empty()) g.why = "the folder's name has letters the game cannot open"; g.files.emplace_back(p, host); };
-    std::error_code ec; std::string stamp; { std::ifstream f(dir / "newcars.stamp", std::ios::binary); if (f) { stamp.resize(65536); f.read(&stamp[0], (std::streamsize)stamp.size()); stamp.resize((size_t)f.gcount()); } }
+        const std::string host = text_of(dir / k_newcar_list[k].file / path); if (host.empty()) g.why = "the folder's name has letters the game cannot open"; g.files.emplace_back(p, host); };
+    std::error_code ec; std::string stamp; { std::ifstream f(dir / "newcars.stamp", std::ios::binary); if (f) { stamp.assign(std::istreambuf_iterator<char>(f), {}); } }
     if (stamp.empty() && test) {
         fprintf(stderr, "[newcars] %s: no stamp, taken for a test\n", text_of(dir).c_str());
         for (uint32_t k = 0; k < TM_NEWCARS; k++)
-            for (fs::recursive_directory_iterator it(dir / s_cars[k].file, ec), end; !ec && it != end; it.increment(ec)) if (it->is_regular_file(ec)) {
+            for (fs::recursive_directory_iterator it(dir / k_newcar_list[k].file, ec), end; !ec && it != end; it.increment(ec)) if (it->is_regular_file(ec)) {
                 uint64_t a = 0, b = 0; if (it->path().extension() == ".psarc" && !archive_use(it->path(), a, b)) got[k].why = "an archive is not whole";
-                take(k, text_of(it->path().lexically_relative(dir / s_cars[k].file)).c_str(), a, b); }
+                take(k, text_of(it->path().lexically_relative(dir / k_newcar_list[k].file)).c_str(), a, b); }
     } else {
         int form = 0, lines = 0, end = -1; unsigned set = 0; const char* p = stamp.c_str(); bool good = sscanf(p, "CALYPSO NEW CARS %d %X", &form, &set) == 2 && form == 1;
         while (good && end < 0 && (p = strchr(p, '\n')) != nullptr && *++p) {
             char car[16], path[96]; unsigned len, rest, large; if (sscanf(p, "END %d", &end) == 1) break;
             if (sscanf(p, "%15s %u %u %u %95s", car, &len, &rest, &large, path) != 5 || strstr(path, "..") || strchr(path, ':')) { good = false; break; }
-            lines++; for (uint32_t k = 0; k < TM_NEWCARS; k++) if (!strcmp(car, s_cars[k].file)) {
+            lines++; for (uint32_t k = 0; k < TM_NEWCARS; k++) if (!strcmp(car, k_newcar_list[k].file)) {
                 const uintmax_t n = fs::file_size(dir / car / path, ec); if (ec) got[k].why = std::string(path) + " is missing"; else if (n != len) got[k].why = std::string(path) + " has " + std::to_string(n) + " bytes, not " + std::to_string(len);
                 take(k, path, rest, large); } }
         if (!good || end != lines || set != TM_NEWCARS_SET) { fprintf(stderr, "[newcars] left out: %s (set %08X, this program's %08X)\n", good && end == lines ? "the files belong to another version" : "the list of the files is not whole", set, (unsigned)TM_NEWCARS_SET); return; } }
     uint64_t ui[2] = {};
-    for (uint32_t k = 0; k < TM_NEWCARS; k++) {
-        Got& g = got[k]; if (g.files.empty()) continue;
+    for (uint32_t i = 0; i < TM_NEWCARS; i++) {
+        Got& g = got[i]; const TmNewCarEntry& e = k_newcar_list[i]; if (g.files.empty()) continue;
         if (g.why.empty() && !(g.near_ && g.far_)) g.why = "a model is missing";
-        if (g.why.empty() && (ui[0] + g.ui[0] > 12000000u || ui[1] + g.ui[1] > 50000000u)) g.why = "no room for his model in the menus";
-        if (!g.why.empty()) { fprintf(stderr, "[newcars] %s left out: %s\n", s_cars[k].file, g.why.c_str()); continue; }
-        ui[0] += g.ui[0]; ui[1] += g.ui[1]; s_cars[k].files = true; s_cars[k].ui_main = (uint32_t)g.ui[0]; s_cars[k].ui_video = (uint32_t)g.ui[1]; bool large = false; for (auto& f : g.files) if (!f.first.compare(0, 3, "hd/")) large = true; else s_files.emplace(std::move(f.first), std::move(f.second));
-        if (large) s_large.push_back(text_of(dir / s_cars[k].file / "hd"));
-        fprintf(stderr, "[newcars] %s: %zu files\n", s_cars[k].file, g.files.size()); }
+        if (!g.why.empty()) { fprintf(stderr, "[newcars] %s left out: %s\n", e.file, g.why.c_str()); continue; }
+        for (uint32_t k = 0; k < tm_newcars_n; k++) if (TmNewCar& c = s_cars[k]; c.like == i) {
+            c.files = true; if (c.test || !e.show || !g.ui[0]) continue;      /* the menus show his lender's model */
+            if (ui[0] + g.ui[0] > 12000000u || ui[1] + g.ui[1] > 50000000u) { fprintf(stderr, "[newcars] %s: no room for his model in the menus, they show car %u's\n", e.file, c.lender); continue; }
+            ui[0] += g.ui[0]; ui[1] += g.ui[1]; c.ui_main = (uint32_t)g.ui[0]; c.ui_video = (uint32_t)g.ui[1]; c.show = e.show; }
+        bool large = false; for (auto& f : g.files) if (!f.first.compare(0, 3, "hd/")) large = true; else s_files.emplace(std::move(f.first), std::move(f.second));
+        if (large) s_large.push_back(text_of(dir / e.file / "hd"));
+        fprintf(stderr, "[newcars] %s: %zu files\n", e.file, g.files.size()); }
 }
 
 }   // namespace
@@ -159,7 +227,7 @@ char test_letter(const char* s, uint32_t i)
 {
     char t[64], *e = t;
     if (*s == '@') {
-        if (FILE* f = fopen(s + 1, "rb")) { for (int c; e < t + sizeof t - 1 && (c = fgetc(f)) != EOF; ) if (c == '-' || (c >= '0' && c < '0' + (int)TM_NEWCARS) || (c >= 'a' && c <= 'y')) *e++ = (char)c; fclose(f); }
+        if (FILE* f = fopen(s + 1, "rb")) { for (int c; e < t + sizeof t - 1 && (c = fgetc(f)) != EOF; ) if (c == '-' || (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'y') || c == '+') *e++ = (char)c; fclose(f); }
         *e = 0; s = t;
     }
     return *s ? s[i % strlen(s)] : '-';
@@ -169,7 +237,7 @@ uint32_t test_choice(uint32_t n, uint32_t want)
     if (!s_me && !s_bots) return want;
     bool here = false; for (uint32_t i = 0; i < 4; i++) here |= vm_read32(HERE + 4u * i) == player_at(n);
     const char c = here ? s_me ? test_letter(s_me, 0) : '-' : s_bots ? test_letter(s_bots, n) : '-';
-    const uint32_t t = c >= '0' && c < '0' + (int)TM_NEWCARS ? tm_newcar_type((uint32_t)(c - '0')) : c >= 'a' && c <= 'y' ? 900u + (uint32_t)(c - 'a') : want;
+    const uint32_t k = c >= '0' && c <= '9' ? (uint32_t)(c - '0') : c >= 'A' && c <= 'Z' ? 10u + (uint32_t)(c - 'A') : ~0u, t = k < tm_newcars_n ? tm_newcar_type(k) : c == '+' ? 960u : c >= 'a' && c <= 'y' ? 900u + (uint32_t)(c - 'a') : want;
     if (t != want) s_put[n] = { want, t };
     return t;
 }
@@ -182,8 +250,8 @@ bool taken(uint32_t type) { for (uint32_t p = PLAYERS; p < player_at(16); p += 0
 /* One of ours for a computer driver, as often as each of the game's own; 0: the game's draw stays. */
 uint32_t draw(uint32_t games)
 {
-    static uint32_t x = (uint32_t)std::chrono::steady_clock::now().time_since_epoch().count() | 1u; uint32_t mine[TM_NEWCARS], n = 0;
-    for (const TmNewCar& c : s_cars) if (c.files && !taken(c.type)) mine[n++] = c.type;
+    static uint32_t x = (uint32_t)std::chrono::steady_clock::now().time_since_epoch().count() | 1u; uint32_t mine[TM_NEWCARS_MOST], n = 0;
+    for (uint32_t k = 0; k < tm_newcars_n; k++) if (const TmNewCar& c = s_cars[k]; c.files && !taken(c.type)) mine[n++] = c.type;
     if (!n) return 0;
     x ^= x << 13; x ^= x >> 17; x ^= x << 5; const uint32_t i = x % (games + n); return i < n ? mine[i] : 0;
 }
@@ -192,10 +260,10 @@ int s_making = -1;      /* the one of ours that 1DAD9C makes right now */
 void name_of(ppu_context* ctx, uint32_t vehicle) { if (const TmNewCar* c = tm_newcar_of(vehicle)) ctx->gpr[4] = c->type + 100u; }      /* text "notrans" 1025.., 1016 */
 }   // namespace
 
-const TmNewCar* tm_newcar(uint32_t type) { const uint32_t k = tm_newcar_k(type); return k < TM_NEWCARS ? &s_cars[k] : nullptr; }
-const TmNewCar* tm_newcar_of(uint32_t v) { const uint32_t k = v ? vm_read32(v + V_ROW) - TM_NEWCAR_FAR : ~0u; return k < TM_NEWCARS ? &s_cars[k] : nullptr; }
+const TmNewCar* tm_newcar(uint32_t type) { const uint32_t k = tm_newcar_k(type); return k < TM_NEWCARS_MOST ? &s_cars[k] : nullptr; }
+const TmNewCar* tm_newcar_of(uint32_t v) { const uint32_t at = v ? vm_read32(v + V_ROW) - TM_NEWCAR_FAR : ~0u, k = at >> 3; return k < TM_NEWCARS_MOST && !(at & 7u) && s_cars[k].entry ? &s_cars[k] : nullptr; }
 bool tm_newcar_there(uint32_t type) { const TmNewCar* c = tm_newcar(type); return c && c->files; }
-void tm_newcar_out(uint32_t k, const char* why) { if (k < TM_NEWCARS && s_cars[k].files) { s_cars[k].files = false; fprintf(stderr, "[newcars] %s taken out: %s\n", s_cars[k].file, why); fflush(stderr); } }
+void tm_newcar_no_model(uint32_t k, const char* why) { if (k < tm_newcars_n && s_cars[k].show != ~0u) { s_cars[k].show = ~0u; s_cars[k].ui_main = s_cars[k].ui_video = 0; fprintf(stderr, "[newcars] %s: the menus show car %u in his place: %s\n", s_cars[k].file, s_cars[k].lender, why); fflush(stderr); } }
 
 void tm_newcars_install(void)
 {
@@ -207,13 +275,15 @@ void tm_newcars_install(void)
 }
 /* The renderer knows such a picture by the bytes of the small one in the game's memory: another paint has other bytes and stays as it is. */
 void tm_newcars_pictures(unsigned (*add)(const char* dir)) { for (const std::string& d : s_large) fprintf(stderr, "[newcars] %u large pictures in %s\n", add(d.c_str()), d.c_str()); }
+static void room_rules();
 void tm_newcars_frame(void)
 {
+    room_rules();
     static bool once; if (!once) { once = true; balance(); tm_newcars_sound_hook();
-        for (const TmNewCar& c : s_cars) for (uint32_t i = 0; i < 32; i++) { const size_t f = strlen(c.file); if (i < 16) vm_write8(TM_NC_FILES + 0x10u * c.k + i, i < f ? (uint8_t)c.file[i] : 0);
+        for (const TmNewCar& c : s_cars) if (c.entry) for (uint32_t i = 0; i < 32; i++) { const size_t f = strlen(c.file); if (i < 16) vm_write8(TM_NC_FILES + 0x10u * c.k + i, i < f ? (uint8_t)c.file[i] : 0);
             size_t l = 0; while (c.name[l]) l++; vm_write8(TM_NC_NAMES + 0x20u * c.k + i, i < l ? (uint8_t)c.name[i] : 0); } }
-    /* Car 916 has a real row in the program, 16: "not in the menu of the quick return" (46B460; 18EAF4 sets it at the start) and how many of a room may have him (16 = as many as like). */
-    if (tm_newcar_there(916u)) for (const auto& w : { std::pair(0x01220AF0u, 0u), std::pair(0x01609152u, 16u) }) if (vm_read8(w.first) != w.second) vm_write8(w.first, (uint8_t)w.second);
+    /* Cars 916 and 906 have real rows in the program, 16 and 6: "not in the menu of the quick return" (46B460; 18EAF4 sets it at the start). */
+    for (uint32_t row = 0; row < 25u; row++) if (tm_newcar_there(900u + row) && vm_read8(0x01220AE0u + row)) vm_write8(0x01220AE0u + row, 0);
     if (s_me || s_bots) test_note();
     tm_newcar_special_frame();
 }
@@ -233,14 +303,14 @@ void func_001DAD9C(ppu_context* ctx)
     if (v && is != has && type == vm_read32(v + V_NUMBER)) {      /* another car although the number is the same: the old one goes first, as the program does it with two numbers */
         if (vm_read32(v + V_STATE) != 4u) { ctx->gpr[3] = 0; return; }
         Frame f(ctx); f.call(0x001DAC50u, mgr, v); }
-    if (is) { balance(); newcar_rows(is->k, is->files); s_making = (int)is->k; }
+    if (is) { balance(); newcar_rows(*is); s_making = (int)is->k; }
     ctx->gpr[4] = type; ORIGINAL(001DAD9C); s_making = -1;
     if (is && r(ctx, 3) == 1u) { static int said; if (said++ < 64) { fprintf(stderr, "[newcars] place %u: %s%s\n", n, is->file, is->files ? "" : " in his lender's body"); fflush(stderr); } }
 }
 void tm_newcars_file(ppu_context* ctx)      /* in there: the name of the archive (r4) and the row (r26 -> vehicle+0x6C) */
 {
     if (s_making < 0) return;
-    const TmNewCar& c = s_cars[s_making]; ctx->gpr[26] = TM_NEWCAR_FAR + c.k; if (c.files) ctx->gpr[4] = TM_NC_FILES + 0x10u * c.k;
+    const TmNewCar& c = s_cars[s_making]; ctx->gpr[26] = tm_newcar_far(c.k); if (c.files) ctx->gpr[4] = TM_NC_FILES + 0x10u * c.k;
 }
 /* (base, place, how, flags, number): a computer driver or a person of the story gets a car. The original knows 900..924 only. */
 LIFTED(000D91FC);
@@ -265,7 +335,7 @@ void func_001CC9A8(ppu_context* ctx)      /* the health of a vehicle that starts
     const uint32_t v = r(ctx, 3); ORIGINAL(001CC9A8); const TmNewCar* c = tm_newcar_of(v); if (!c) return;
     const uint32_t row = 4u * (c->lender - 900u) + (c->lender > 909u ? 4u : 0);      /* behind car 909 stands his trailer */
     const float his = (float)vm_read32(((int32_t)vm_read32(0x0156CF24u) > 0 ? 0x00F469B4u : 0x00F46944u) + row);
-    for (const uint32_t at : { 0x10u, 0x14u, 0x28u }) if (tm_float(v + at) == his) tm_float(v + at, c->health);      /* a leader has 200, whoever he is */
+    for (const uint32_t at : { 0x10u, 0x14u, 0x28u }) if (tm_float(v + at) == his && tm_is_number(c->health)) tm_float(v + at, c->health);      /* a leader has 200, whoever he is */
 }
 LIFTED(001CA538);
 void func_001CA538(ppu_context* ctx)      /* a car is lost: the program counts them by number, for the limits of a room; ours would count for the lender */
@@ -276,10 +346,11 @@ void func_001CA538(ppu_context* ctx)      /* a car is lost: the program counts t
     ORIGINAL(001CA538); vm_write8(a, was_a); vm_write8(b, was_b);
 }
 LIFTED(00295EB0);
-void func_00295EB0(ppu_context* ctx)      /* (player, name): a computer driver is called like his car */
+void func_00295EB0(ppu_context* ctx)      /* (player, name): a computer driver is called like his car. Three places ask for that, each with a table of its own that ends behind the game's cars: a guest's 0x04 (272688: F38074 + 16 x five bits), 2C3C60 (F47320 + 4 x number) and 2C766C (F48194 + 4 x row) */
 {
     if (const TmNewCar* c = tm_newcar(vm_read32(r(ctx, 3) + P_WANT))) {
-        const uint32_t name = r(ctx, 4); bool car = name - 0x00F38074u < 28u * 16u /* a guest is told the car as a row of this table (0x04), so ours lie in it (916) or behind its 25 */; for (uint32_t i = 0; i < 25 && !car; i++) car = name == vm_read32(0x00F48194u + 4u * i);
+        const uint32_t name = r(ctx, 4), from = (uint32_t)ctx->lr; bool car = from - 0x00272688u < 0x1520u || from - 0x002C3C60u < 0x254u || name - 0x00F38074u < 32u * 16u; for (uint32_t i = 0; i < 25 && !car; i++) car = name == vm_read32(0x00F48194u + 4u * i);
+        const uint32_t row = (name - 0x00F38074u) / 16u; if (from == 0x0005D988u && row < 32u && row != c->type - 900u && row != c->lender - 900u) { const uint32_t n = (r(ctx, 3) - PLAYERS) / 0x200u, v = n < 16u ? vm_read32(CARS + 4u * n) : 0; car = v && vm_read16(v + 4u) == 2u && tm_newcar_of(v) == c; }      /* an opponent of the story, named by his vehicle's row: the choice is still that of a computer driver of the last match (the Health Semi was called Mr. Slam). With 16 in a room the Semi shares the last one's record: while that one drives his car he keeps his name */
         if (car) ctx->gpr[4] = TM_NC_NAMES + 0x20u * c->k; }
     ORIGINAL(00295EB0);
 }
@@ -331,24 +402,31 @@ bool tm_newcars_not_here = false;
 void func_00182A08(ppu_context* ctx) { if (const TmNewCar* c = tm_newcar(r(ctx, 3))) ctx->gpr[3] = c->files && !tm_newcars_not_here ? 0 : 1; else ORIGINAL(00182A08); }      /* (number, .): is he locked? without his files he is, and in no menu */
 void tm_newcars_team(ppu_context* ctx) { if (const TmNewCar* c = tm_newcar(vm_read32(r(ctx, 30) + P_WANT))) ctx->gpr[4] = c->type - 900u; }      /* sides are changed: ours stays; the original takes Death Warrant for a car it does not find */
 
-/* "May this car stay?" of the game room (page, forced, row, pad) and of the page after a death (page, forced, row). For rows 25..27 they read the limits of other cars; row 16 has its own (tm_newcars_frame). A car they shall set themselves (forced)
- * goes by those limits, too: we set it, and they only look. Row 16 is one the game offers nobody: the count at their start (2B211C) notes "none left" for it each time, and the page they were asked by reads that next
- * (4534CC, 4BEE88) and then takes no choice: it is there again when they are through. */
+/* The rules of a room by row: how many are left on each side, how many may have one, how many have one. The program counts for its own 25 rows; its pages read ours, 128 long, which are filled here right before each of the five readers
+ * starts: whoever has written the program's in between, nothing is missed. Of ours there are always some left; of a row without a car there never are. */
 LIFTED(004448C8); LIFTED(004BDBE4);
-static void row_16_left(void) { if (tm_newcar_there(916u)) for (const uint32_t side : { 0x01609130u, 0x01609131u }) vm_write8(side, 1); }
+static void room_rules()
+{
+    for (uint32_t i = 0; i < 50u; i++) { vm_write8(TM_ROW_FREE + i, vm_read8(0x01609110u + i)); vm_write8(TM_ROW_USED + i, vm_read8(0x0160931Du + i)); if (i < 25u) vm_write8(TM_ROW_MOST + i, vm_read8(0x01609142u + i)); }
+    const auto set = [](uint32_t row, bool there) { for (uint32_t side = 0; side < 2u; side++) vm_write8(TM_ROW_FREE + 2u * row + side, there), vm_write8(TM_ROW_USED + 2u * row + side, 0); vm_write8(TM_ROW_MOST + row, there ? 16 : 0); };
+    for (uint32_t k = 0; k < TM_NEWCARS_MOST; k++) if (const uint32_t type = tm_newcar_type(k)) set(type - 900u, s_cars[k].files);
+}
+LIFTED(002B211C);
+void func_002B211C(ppu_context* ctx) { ORIGINAL(002B211C); room_rules(); }      /* makes them anew; three of the pages call it first and read behind it. The others see what a frame began with */
+/* "May this car stay?" of the game room (page, forced, row, pad) and of the page after a death (page, forced, row). A car they shall set themselves (forced) goes by those limits, too: we set it, and they only look. */
 void func_004448C8(ppu_context* ctx)
 {
-    const uint32_t page = r(ctx, 3), i = r(ctx, 5); const Lent left(0x0160915Bu, 3, 0x10), used(0x0160934Fu, 6, 0);
-    if ((r(ctx, 4) & 0xFFu) && i < 28u && tm_newcar_there(900u + i) && vm_read32(HERE_N) <= 1u) {
+    const uint32_t page = r(ctx, 3), i = r(ctx, 5);
+    if ((r(ctx, 4) & 0xFFu) && i < TM_ROWS && tm_newcar_there(900u + i) && vm_read32(HERE_N) <= 1u) {
         { Frame f(ctx); f.call(0x005F1DB8u, vm_read32(page + 0x810u), i); vm_write32(page + 0x1EE8u, i); f.call(0x004444ACu, page, i, ~0u); }
         if (const uint32_t p = vm_read32(HERE); p && vm_read32(p + P_WANT) == 900u + i) ctx->gpr[4] = 0; }
-    ORIGINAL(004448C8); row_16_left();
+    ORIGINAL(004448C8);
 }
 void func_004BDBE4(ppu_context* ctx)
 {
-    const uint32_t page = r(ctx, 3), i = r(ctx, 5); const Lent left(0x0160915Bu, 3, 0x10), used(0x0160934Fu, 6, 0);
-    if ((r(ctx, 4) & 0xFFu) && i < 28u && tm_newcar_there(900u + i)) {
+    const uint32_t page = r(ctx, 3), i = r(ctx, 5);
+    if ((r(ctx, 4) & 0xFFu) && i < TM_ROWS && tm_newcar_there(900u + i)) {
         uint32_t here; { Frame f(ctx); here = f.call(vm_read32(vm_read32(vm_read32(page) + 0x60u)), page); f.call(0x005F1DB8u, vm_read32(page + 0x100u), i); f.call(0x004BD8B8u, page, i); }
         if (const uint32_t p = here < 4u ? vm_read32(HERE + 4u * here) : 0; p && vm_read32(p + P_WANT) == 900u + i) ctx->gpr[4] = 0; }
-    ORIGINAL(004BDBE4); row_16_left();
+    ORIGINAL(004BDBE4);
 }

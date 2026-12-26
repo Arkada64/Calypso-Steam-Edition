@@ -2,7 +2,7 @@
 //!
 //! CDZ1, little-endian:
 //!   0  "CDZ1"
-//!   4  u16 the vehicle's type number (900..=999)
+//!   4  u16 the vehicle's type number (900..=1027)
 //!   6  u8  sheets: 1 = one for both sides of the car, 2 = one per side (slice 0 above slice 1 in every picture)
 //!   7  u8  number of planes n (1..=8)
 //!   8  u8 [16] the look: 0 mirror strength (128 = 1), 1 the game's own dirt (255 = all), 2 flakes (x 4 = cells per sheet), 3 normal map (128 = 1),
@@ -45,7 +45,7 @@ pub fn open(d: &[u8]) -> Result<Design<'_>, Bad> {
     if &head[..4] != b"CDZ1" { return Err(Bad::Head); }
     let vehicle = u16::from_le_bytes([head[4], head[5]]);
     let (sheets, n) = (head[6] as usize, head[7] as usize);
-    if !(900..=999).contains(&vehicle) { return Err(Bad::Vehicle); }
+    if !(900..=1027).contains(&vehicle) { return Err(Bad::Vehicle); }
     let look: [u8; 16] = std::array::from_fn(|i| head[8 + i]);
     if !(1..=2).contains(&sheets) || !(1..=8).contains(&n) || look[9] > 2 || (look[9] == 0 && look[9..] != [0; 7]) { return Err(Bad::Head); }
     let (mut at, mut last) = (24 + 12 * n, 0u8);

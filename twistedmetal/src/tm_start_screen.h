@@ -4,7 +4,7 @@
  * A thread of its own draws it at the monitor's rate, with a small Direct3D 11 device of its own, on a layer that DirectComposition keeps over the window. The
  * renderer's device, queue and swap chain have no part in it: whatever the game does under the layer (present, resize, wait, nothing yet) neither shows nor
  * disturbs, and at the end the desktop itself fades the layer out over the game's picture. For the moments before the layer is there, and where it cannot be
- * made at all, the window paints a still of the same picture. TM_START_SCREEN=0: none of it, a black window.
+ * made at all (never under Wine), the window paints a still of the same picture with the words on it. TM_START_SCREEN=0: none of it, a black window; =2: words on black, no Direct3D 11
  *
  * How it is used (any thread, at any time; without a picture every call does nothing):
  *   tm_start_open()            first thing in main(). The window comes later; rsx_null_backend.c hands it over through g_rsx_start (rsx_start_hooks.h).

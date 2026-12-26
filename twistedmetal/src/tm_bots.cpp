@@ -49,9 +49,10 @@ int skill_now() { const int s = vm_read8(SKILL) >> 6; return s < SKILLS ? s : SK
 void set_skill() { const uint8_t v = vm_read8(SKILL); if (v >> 6 != s_skill) vm_write8(SKILL, (uint8_t)((v & 0x3F) | s_skill << 6)); }      /* a change of the type of match puts it back to 0 */
 void set_places() { set_skill(); if (vm_read32(STATE) != 2u) return; const uint8_t v = vm_read8(AIS); const int n = vm_read8(MODE) == 6u ? 0 /* there the same bits are places for launchers */ : last_place(s_want); if ((v >> 4) != n) { vm_write8(AIS, (uint8_t)((v & 15) | n << 4)); fprintf(stderr, "[bots] %d in this room (places up to %d), difficulty %d\n", s_want, n, skill_now()); fflush(stderr); } }
 
-const struct { uint32_t type; const char *file, *name; } CARS[] = { { 901, "crimson", "Crimson Fury" }, { 902, "bullet", "Reaper" }, { 904, "tankcar", "Warthog" }, { 905, "sweet", "Sweet Tooth" }, { 908, "towtruck", "Junkyard Dog" }, { 925, "crazy8", "Crazy 8" }, { 926, "yjacket", "Yellow Jacket" }, { 927, "twister", "Twister" }, { 916, "dragula", "Dragula" },
+/* the game's; the added ones: tm_newcars_list.h */
+const struct { uint32_t type; const char *file, *name; } CARS[] = { { 901, "crimson", "Crimson Fury" }, { 902, "bullet", "Reaper" }, { 904, "tankcar", "Warthog" }, { 905, "sweet", "Sweet Tooth" }, { 908, "towtruck", "Junkyard Dog" },
     { 910, "muscle", "Death Warrant" }, { 912, "suv", "Outlaw" }, { 913, "roadboat", "Road Boat" }, { 914, "classic", "Roadkill" }, { 915, "esport", "Kamikaze" }, { 917, "ambu", "Meat Wagon" }, { 918, "commvan", "Vermin" }, { 919, "hearse", "Shadow" } };
-const char* car_name(uint32_t type) { for (const auto& c : CARS) if (c.type == type) return c.name; return type == 921u ? "Axel" : nullptr; }      /* he drives only where the title itself fills a place */
+const char* car_name(uint32_t type) { for (const auto& c : CARS) if (c.type == type) return c.name; if (const TmNewCar* c = tm_newcar(type)) { static thread_local char n[17]; uint32_t i = 0; for (; i < 16u && c->name[i]; i++) n[i] = (char)c->name[i]; n[i] = 0; return n; } return type == 921u ? "Axel" : nullptr; }      /* he drives only where the title itself fills a place */
 /* A bot that took a leaver's place gets onto the map as one does whose time after its death is over, with the car it really has (the title goes on asking for the leaver's). */
 void put_on_map(uint32_t i) { const uint32_t p = PLAYERS + i * P_SIZE; vm_write32(p + P_TYPE, vm_read32(p + P_LOADED)); vm_write8(p + P_FLAGS, vm_read8(p + P_FLAGS) | 0x80u);
     fprintf(stderr, "[bots] a bot takes place %u, car %u\n", i, vm_read32(p + P_TYPE)); fflush(stderr); }
@@ -144,9 +145,9 @@ void tm_bots_frame(ppu_context* ctx, uint32_t type)
 /* Which car a bot gets (the game's own draw takes Shadow every third time and leaves five cars out): all of them in turn, in a new order each time. */
 void tm_bot_car(ppu_context* ctx)
 {
-    constexpr int N = (int)(sizeof CARS / sizeof *CARS); static_assert(N == 17); static uint32_t bag[N]; static int left; static uint32_t x = (uint32_t)std::chrono::steady_clock::now().time_since_epoch().count() | 1u;
+    constexpr int N = (int)(sizeof CARS / sizeof *CARS); static uint32_t bag[N + TM_NEWCARS_MOST]; static int left; static uint32_t x = (uint32_t)std::chrono::steady_clock::now().time_since_epoch().count() | 1u;
     { const uint32_t i = ((uint32_t)ctx->gpr[28] - PLAYERS) / P_SIZE; if (s_host && i < 15u && with_sides() && side_of(i) > 1u) give_side(ctx, i, "starts on"); }      /* before his car gets its place on the map */
-    if (!left) for (const auto& c : CARS) if (!tm_newcar(c.type) || tm_newcar_there(c.type)) bag[left++] = c.type;      /* the new ones where their files are */
+    if (!left) { for (const auto& c : CARS) bag[left++] = c.type; for (uint32_t i = 0; i < tm_newcars_n; i++) if (tm_newcar_there(tm_newcar_type(i))) bag[left++] = tm_newcar_type(i); }      /* the new ones where their files are */
     x ^= x << 13; x ^= x >> 17; x ^= x << 5; const int k = (int)(x % (uint32_t)left); const uint32_t t = bag[k]; bag[k] = bag[--left];
     ctx->gpr[3] = ctx->gpr[30] = t; fprintf(stderr, "[bots] a bot in car %u\n", t); fflush(stderr);
 }
@@ -255,11 +256,11 @@ void func_004488EC(ppu_context* ctx)
 
 /* Which numbers the room plays with, for everybody in it: two lines in the head of the page, right of its signs. The title has them for its page for the internet (skillFilter,
  * xpRankFilter) and empties them here in every frame. */
-void func_0043D908_lifted(ppu_context* ctx);
+void func_0043D908_lifted(ppu_context* ctx); void tm_room_name(ppu_context* ctx, uint32_t page);      /* tm_online.cpp */
 void func_0043D908(ppu_context* ctx)      /* once a frame: the head of the page */
 {
-    const uint32_t page = (uint32_t)ctx->gpr[3]; func_0043D908_lifted(ctx); const int set = vm_read32(TYPE) == 1u ? tm_balance_room() : 0; if (!set) return;
-    drain(ctx); Frame f(ctx); f.call(0x005DEBC8u, page, 0x00CCCF00u /* "_gameRoom" */, 0x00CCD5D0u, put16(TEXTS + 0x60u, "BALANCE"), 0); f.call(0x005DEBC8u, page, 0x00CCCF00u, 0x00CCD618u, set == TM_BALANCE_SHIPPED ? put16(TEXTS + 0xC0u, "SHIPPED") : put16(TEXTS + 0xA8u, "OFFICIAL"), 0);
+    const uint32_t page = (uint32_t)ctx->gpr[3]; func_0043D908_lifted(ctx); drain(ctx); tm_room_name(ctx, page); const int set = vm_read32(TYPE) == 1u ? tm_balance_room() : 0; if (!set) return;
+    Frame f(ctx); f.call(0x005DEBC8u, page, 0x00CCCF00u /* "_gameRoom" */, 0x00CCD5D0u, put16(TEXTS + 0x60u, "BALANCE"), 0); f.call(0x005DEBC8u, page, 0x00CCCF00u, 0x00CCD618u, set == TM_BALANCE_SHIPPED ? put16(TEXTS + 0xC0u, "SHIPPED") : put16(TEXTS + 0xA8u, "OFFICIAL"), 0);
 }
 
 /* ---- People who come and go while bots drive. ---- */

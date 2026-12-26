@@ -79,6 +79,33 @@ static class LinuxStart
 
     public sealed record Card(string Name, uint Api, uint Driver, uint Vendor, bool Software);
     static string V(uint v) => (v >> 22) + "." + ((v >> 12) & 0x3FF) + "." + (v & 0xFFF);
+    /// <summary>What DXVK 3 asks for (its page "Driver support"): Mesa 25.0, on Intel 25.1, NVIDIA 575.51. Null: this one is new enough, or nobody knows. It is no reason to stop anybody before a start has failed: old Radeons work without.</summary>
+    public static string? OldFor(Card c)
+    {
+        uint major = c.Driver >> 22, minor = (c.Driver >> 12) & 0x3FF; if (c.Software || c.Api >= 0x404000) return null;
+        return c.Vendor switch { 0x1002 when major < 25 => "Mesa 25.0", 0x8086 when major < 25 || major == 25 && minor < 1 => "Mesa 25.1", 0x10DE when major < 575 => "driver 575.51", _ => null };
+    }
+    public static string DriverOf(Card c) => c.Vendor == 0x10DE ? "driver " + (c.Driver >> 22) + "." + ((c.Driver >> 14) & 0xFF) : c.Vendor is 0x1002 or 0x8086 ? "Mesa " + V(c.Driver) : "driver " + V(c.Driver);
+
+    /// <summary>Lines for the report about a start (StartTrouble.Report): the PC, how it was started, the cards, the screen.</summary>
+    public static string ForReport()
+    {
+        static string Env(string k) => Environment.GetEnvironmentVariable(k) ?? ""; static string Read(string f) { try { return File.ReadAllText(f).Trim(); } catch (Exception) { return ""; } }
+        var b = new StringBuilder(); var board = Read("/sys/class/dmi/id/product_name"); if (board is "Jupiter" or "Galileo") b.Append("Steam Deck " + (board == "Jupiter" ? "LCD" : "OLED") + ", ");
+        b.Append(Env("GAMESCOPE_WAYLAND_DISPLAY") != "" || Env("XDG_CURRENT_DESKTOP") == "gamescope" ? "Gaming Mode (gamescope)" : "Desktop Mode (" + (Env("XDG_CURRENT_DESKTOP") is { Length: > 0 } d ? d : "?") + ")");
+        b.Append(Env("SteamGameId") != "" || Env("SteamAppId") != "" || Env("LD_PRELOAD").Contains("gameoverlay") ? ", started by Steam" : ", not started by Steam").Append(Env("APPIMAGE_EXTRACT_AND_RUN") == "1" ? ", unpacked (no FUSE)" : "").Append('\n');
+        var x = Env("DISPLAY"); b.Append("X server " + (x == "" ? "not named" : x + (Wine.XServer(x) switch { true => " answers", false => " DOES NOT ANSWER", _ => " not tried" })) + ", Wayland " + (Env("WAYLAND_DISPLAY") == "" ? "no" : Wine.Wayland ? "yes" : "yes, but Wine lacks a library for it") + "\n");
+        try { var cards = Cards(); if (cards == null) b.Append("no Vulkan\n"); else if (cards.Count == 0) b.Append("Vulkan names no graphics card\n"); else foreach (var c in cards) b.Append(c.Name + ", Vulkan " + V(c.Api) + ", " + DriverOf(c) + (OldFor(c) is { } w ? " (OLD: " + w + ")" : "") + "\n"); } catch (Exception e) { b.Append("Vulkan: " + e.Message + "\n"); }
+        var gone = Gone(); if (gone.Count > 0) b.Append("not there: " + string.Join(", ", gone.Select(g => g.File)) + "\n");
+        b.Append("free memory " + System.Text.RegularExpressions.Regex.Match(Read("/proc/meminfo"), "MemAvailable:\\s*(\\d+)").Groups[1].Value + " kB, maps " + Read("/proc/sys/vm/max_map_count") + ", ntsync " + (File.Exists("/dev/ntsync") ? "yes" : "no") + ", Windows part " + (Wine.Whole ? "whole" : "NOT WHOLE") + "\n");
+        var set = Environment.GetEnvironmentVariables().Cast<System.Collections.DictionaryEntry>().Select(x => x.Key + "=" + x.Value).Where(x => System.Text.RegularExpressions.Regex.IsMatch(x, "^(WINE|PROTON_|DXVK_|VKD3D_|MESA_|RADV_|VK_|LD_PRELOAD|LD_LIBRARY_PATH|ENABLE_)")).Order().ToList();      // (WINEDLLOVERRIDES=dxgi=n: Gaming Mode, 1.1.4 did not start with it)
+        if (set.Count > 0) b.Append("set from outside: " + string.Join(", ", set) + "\n");
+        return b.ToString();
+    }
+
+    /// <summary>What Wine takes from the system, and what for: those that are missing.</summary>
+    static List<(string File, string For)> Gone() => new[] { ("libfreetype.so.6", "letters"), ("libfontconfig.so.1", "letters"), ("libgnutls.so.30", "secure connections"), ("libX11.so.6", "the window"), ("libXext.so.6", "the window"), ("libXrandr.so.2", "the screen"), ("libXi.so.6", "the mouse"), ("libXcursor.so.1", "the mouse"), ("libXfixes.so.3", "the mouse"), ("libudev.so.1", "controllers"), ("libSDL2-2.0.so.0", "controllers"), ("libpulse.so.0", "sound") }.Where(x => !NativeLibrary.TryLoad(x.Item1, out _)).ToList();
+
     /// <summary>The graphics cards as Vulkan names them. Null: no Vulkan at all.</summary>
     public static List<Card>? Cards()
     {
@@ -114,17 +141,19 @@ static class LinuxStart
         if (Wine.Runtime is { } r) foreach (var (d, f) in new[] { ("dxvk/x64", "d3d11.dll"), ("vkd3d/x64", "d3d12.dll"), ("fonts", "page.txt") }) L(File.Exists(Path.Combine(r, d, f)) ? '+' : d is "fonts" ? '.' : '-', "  " + d, File.Exists(Path.Combine(r, d, f)) ? f : f + " is missing");
         if (Wine.Loader != null) { if (!Wine.Any) L('.', "Windows part", "is made at the first start"); else if (!Wine.Whole) L('.', "Windows part", "was not finished, or is of another version: the next start makes it anew"); else { var yes = Wine.Answers(); L(yes ? '+' : '-', "Windows part", yes ? "a program runs in it" : "no program runs in it: start Calypso once with --repair"); } }
         var cards = Cards(); if (cards == null) L('-', "Vulkan", "no libvulkan.so.1");
-        else { if (cards.Count == 0) L('-', "Vulkan", "no graphics card"); foreach (var c in cards) L(c.Software ? '.' : c.Api >= 0x403000 ? '+' : '-', "graphics", c.Name + ", Vulkan " + V(c.Api) + (c.Vendor == 0x10DE ? ", driver " + (c.Driver >> 22) + "." + ((c.Driver >> 14) & 0xFF) + " (595 or newer)" : c.Vendor is 0x1002 or 0x8086 ? ", Mesa " + V(c.Driver) + (c.Vendor == 0x1002 ? " (26.1 or newer is best)" : "") : "")); if (cards.Count > 0 && cards.All(c => c.Software)) L('-', "graphics", "only a processor that plays the card: far too slow"); }
+        else { if (cards.Count == 0) L('-', "Vulkan", "no graphics card"); foreach (var c in cards) L(c.Software || OldFor(c) != null && c.Api >= 0x403000 ? '.' : c.Api >= 0x403000 ? '+' : '-', "graphics", c.Name + ", Vulkan " + V(c.Api) + ", " + DriverOf(c) + (OldFor(c) is { } wants ? ": the game may not start, it wants " + wants + " or newer" : c.Vendor == 0x1002 ? " (26.1 or newer is best)" : "")); if (cards.Count > 0 && cards.All(c => c.Software)) L('-', "graphics", "only a processor that plays the card: far too slow"); }
         L(Host.WinHost.RuntimeVersion() is { } e ? '+' : '-', "window", Host.WinHost.RuntimeVersion() ?? "no engine, no browser");
         // what Wine takes from the system and cannot do without, and what only one thing needs
-        var gone = new[] { ("libfreetype.so.6", "letters"), ("libgnutls.so.30", "secure connections"), ("libX11.so.6", "the window"), ("libudev.so.1", "controllers"), ("libSDL2-2.0.so.0", "controllers"), ("libpulse.so.0", "sound") }.Where(x => !NativeLibrary.TryLoad(x.Item1, out _)).ToList();
-        L(gone.Count == 0 ? '+' : '.', "libraries", gone.Count == 0 ? "all that Wine asks for" : string.Join(", ", gone.Select(x => x.Item1 + " (" + x.Item2 + ")")) + " not there: install them");
+        var gone = Gone();
+        L(gone.Count == 0 ? '+' : '.', "libraries", gone.Count == 0 ? "all that Wine asks for" : string.Join(", ", gone.Select(x => x.File + " (" + x.For + ")")) + " not there: install them");
         L(Wine.Films != null ? '+' : '.', "films", Wine.Films != null ? "with their pictures" : "black, with their sound: this package lacks its decoder");
         L(Wine.Front.Length > 0 ? '+' : '.', "program starts", Wine.Front.Length > 0 ? "steady (setarch)" : "no setarch (util-linux), or it is forbidden here: now and then Wine loses a program while it starts");
         long maps = long.TryParse(Read("/proc/sys/vm/max_map_count"), out var mm) ? mm : 0; L(maps >= 1048576 ? '+' : '.', "vm.max_map_count", maps + (maps < 1048576 ? ": may be too few for the game, 1048576 is usual (sudo sysctl vm.max_map_count=1048576)" : ""));
         L(File.Exists("/dev/ntsync") ? '+' : '.', "ntsync", File.Exists("/dev/ntsync") ? "there" : "not there (kernel 6.14 or newer): waits cost a little more");
         L(File.Exists("/dev/fuse") ? '+' : '.', "FUSE", File.Exists("/dev/fuse") ? "there" : "not there: start the AppImage with --appimage-extract-and-run");
         L(Environment.GetEnvironmentVariable("WAYLAND_DISPLAY") is { Length: > 0 } || Environment.GetEnvironmentVariable("DISPLAY") is { Length: > 0 } ? '+' : '-', "desktop", (Environment.GetEnvironmentVariable("XDG_CURRENT_DESKTOP") ?? "?") + ", " + (Environment.GetEnvironmentVariable("XDG_SESSION_TYPE") ?? "?"));
+        var xd = Environment.GetEnvironmentVariable("DISPLAY") ?? ""; var way = Environment.GetEnvironmentVariable("WAYLAND_DISPLAY") is { Length: > 0 } && Wine.Wayland; var xs = xd == "" ? false : Wine.XServer(xd);
+        L(xs == true ? '+' : xs == null || way ? '.' : '-', "the game's window", xs == true ? "X server " + xd + " answers" : (xd == "" ? "DISPLAY is not set" : "X server " + xd + (xs == null ? " was not tried" : " does not answer")) + (way ? ": by Wayland then" : ""));
         L(Desk.Which("zenity") != null || Desk.Which("kdialog") != null || Host.WinHost.RuntimeVersion()?.StartsWith("electron") == true ? '+' : '.', "file window", Desk.Which("zenity") ?? Desk.Which("kdialog") ?? "by our own window only");
         var music = Players.Check(); L(music.Ok ? '+' : '.', "own music", music.Text);
         try

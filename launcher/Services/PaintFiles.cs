@@ -20,7 +20,7 @@ public static class PaintFiles
     /// <summary>The cars that can be painted, in the order of the page's strip: name on the page, number in the game, the driver's or car's own name.</summary>
     public static readonly IReadOnlyList<Car> Cars = new Car[]
     {
-        new("sweet", 905, "Sweet Tooth"), new("dragula", 916, "Dragula", true), new("crazy8", 925, "Crazy 8", true), new("yellowjacket", 926, "Yellow Jacket", true), new("twister", 927, "Twister", true),
+        new("sweet", 905, "Sweet Tooth"), new("minion", 928, "Minion", true), new("mrslam", 906, "Mr. Slam", true), new("dragula", 916, "Dragula", true), new("crazy8", 925, "Crazy 8", true), new("yellowjacket", 926, "Yellow Jacket", true), new("twister", 927, "Twister", true),
         new("crimson", 901, "Crimson Fury"), new("bullet", 902, "Reaper"), new("muscle", 910, "Death Warrant"), new("hearse", 919, "Shadow"), new("classic", 914, "Roadkill"),
         new("ambu", 917, "Meat Wagon"), new("suv", 912, "Outlaw"), new("esport", 915, "Kamikaze"), new("axel", 921, "Axel"), new("darkside", 900, "Darkside"), new("semi", 909, "Juggernaut"),
         new("towtruck", 908, "Junkyard Dog"), new("roadboat", 913, "Road Boat"), new("heli", 924, "Talon"), new("commvan", 918, "Vermin"), new("tankcar", 904, "Warthog"),

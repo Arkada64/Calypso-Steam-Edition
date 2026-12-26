@@ -10,6 +10,8 @@ replace one. What cannot be done at run time is done to the text here:
   trace        the same for a function we only want to watch
   numbers      a constant in one function gets another value
   before_call  a function of ours runs right before one call
+  at           the number in one instruction, told by its address, gets another value: in every body it was lifted into
+  after        a function of ours runs right behind one instruction, told by its address
   blinks       a function that blinks with the frame clock gets real time
   rate         what the game counts in pictures goes by time (rate_places.txt)
 
@@ -323,6 +325,12 @@ ADDRESS_PATCHES = True
 # ones that are missing.
 # An address stands only once in all tables together, and so does the name of a hook. But a function that one group
 # replaces may have a number, a call or a blink of another group in it.
+#   at           '000CAAA8': ("what for", was, now)
+#                    the number of the instruction at this address (the address itself, not the one behind it), in all bodies made from it: no
+#                    pieces to look for, and it does not matter how often the same line stands there. was: as the lifter writes it ('0x17C', '-26468')
+#   after        '00272804': 'tm_name'
+#                    a function of ours right behind the instruction at this address, in all bodies. It gets all registers and may change them all.
+#                    Not in front of a call (before_call does that) and not behind a jump.
 GROUPS_TITLE = 'BCUS98106_0106'
 
 
@@ -344,6 +352,38 @@ def addi(d, a):         # addi d,a,N
 
 def addic(d, a):        # addic d,a,N: the low half of an address
     return '{ uint64_t _a = ctx->gpr[%d]; uint64_t _r = _a + (uint64_t)(int64_t)(%%s); ctx->gpr[%d] = _r;' % (a, d)
+
+
+# ---- The cars' block: guest memory of our own, made and filled by src/tm_newcars*.cpp before the first menu (our notes).
+# 128 rows (row = number - 900) for every table the game keeps by car, and the ends of its loops, read while it runs: another car needs no new game code.
+CARS = 0x7F200000
+
+
+def word(o):            # a word of the block, as a signed number
+    return f'(int32_t)vm_read32(0x{CARS + o:X}u)'
+
+
+ROWS, LAST, PAINT_ROWS, PAINT_LAST = word(0), word(4), word(8), word(0xC)       # one behind the last row; the last row; the same for the game's own paint page
+READY, HAS_PAINT, ARM, LIMIT, FREE, COUNT = (CARS + o for o in (0x100, 0x180, 0x200, 0x280, 0x300, 0x400))      # bytes, the last two for each side
+TIPS, CAR, SKIN, WHEEL, SKIN_INDEX, PORTRAIT = (CARS + o for o in (0x600, 0x800, 0xA00, 0xC00, 0xE00, 0x1000))    # words; the last 0x18 bytes a row
+RULES, MIXER = 0x1608280, 0xFD6E50              # the game's objects that had some of them inside
+TEXT_SPECIAL, TEXT_TIPS = 40000, 41000          # numbers of texts: + row, + 10 * row (were 9903, 17000)
+
+
+def to(new, old, was):  # the number that made the address `old`, for `new`
+    return str(int(was, 0) + new - old)
+
+
+def portrait(was):
+    return to(PORTRAIT, 0x120D898, was)
+
+
+def tips(was):
+    return to(TIPS, 0xF45034, was)
+
+
+def moved(what, new, old, was, *addresses):
+    return {a: (what, was, to(new, old, was)) for a in addresses}
 
 
 GROUPS = {
@@ -492,70 +532,161 @@ GROUPS = {
             '00084DAC': "the same",
             '00084E10': "the same",
             '002B82E0': "custom skin of the original: none",
+            # doors for later cars: src/tm_doors.cpp calls the original, until somebody needs one
+            '003D9290': "door: name of a car for the menus, by row",
+            '002B211C': "door: match rules: FREE and COUNT are made anew",
+            '0046CCA4': "door: respawn menu: may this car stay",
+            '004534CC': "door: game room: a car is taken",
+            '004BEE88': "door: respawn page: the same",
+            '00272688': "door: message 04 is read",
+            '00260150': "door: message 04 is written",
+            '003D9C88': "door: menu cars: every car is hidden or shown",
+            '003D8C08': "door: menu cars: a driver takes another pose",
+            '003B6900': "door: menu cars: class of an object",
+            '004CD938': "door: menu cars: the objects of a world that was loaded",
+            '003D4F70': "door: menu cars: an object of the menu world is one",
+            '000CA320': "door: the paint mixer starts again: clears READY",
+            '000CBB40': "door: the same, in a match",
+            '000CA7F0': "door: a job for the paint mixer",
+            '000CA928': "door: the paint mixer works, in the menus",
+            '000CB110': "door: the same, in a match",
+            '00274DC0': "door: a message about a car",
+            '0027AFD8': "door: the same",
+            '003D92D8': "door: menu cars: which one is shown",
+            '003D96BC': "door: menu cars: the driver and his side arm",
+            '005E19D4': "door: a picture of a movie by its number",
+            '005E1CA8': "door: a movie clip goes to a picture",
+            '005E2134': "door: the same",
+            '00065818': "door: own weapons",
+            '00067DC0': "door: the same",
+            '001D48C8': "door: the same",
+            '0052C080': "door: a computer driver uses his special",
+            '00606AF0': "door: a world is loaded: whose cars",
+            '00610130': "door: sounds of a car",
+            '000945E0': "door: handling",
+            '00061FF0': "door: camera",
+            '002696D0': "door: messages of the online match by car",
+            '00227B60': "door: statistics by car",
+            '00054A98': "door: the same",
+            '002C766C': "door: an online computer driver gets a car and a name",
+            '002B258C': "door: match rules: a car for a mode",
+            '0026D980': "door: message 46, a kill: written",
+            '002800F8': "door: the same: read",
+            '00545E9C': "door: start places: big car or not, by the number",
+            '005460B0': "door: the same, respawn",
+            '005462B0': "door: the same",
+            '00218574': "door: places in the race, by the number",
+            '00153F50': "door: the last opponents, by the number",
+            '00455450': "door: game room: the list of people",
+            '001D6C10': "door: own weapons, turret, trailer",
+            '00332BA8': "door: the same",
+            '00329300': "door: the same",
+            '0032AE8C': "door: the same",
+            '0015FD50': "door: the same",
+            '001BE330': "door: the same",
+            '00109964': "door: the same",
+            '00065D30': "door: the same",
+            '00065D9C': "door: the same",
+            '001D2E60': "door: the same",
+            '001F69D0': "door: the same",
+            '001FDF98': "door: the same",
+            '001D2A04': "door: the same",
+            '001B36F0': "door: paint pictures that are kept, by the number",
+            '001B4628': "door: the same",
+            '001B4BE8': "door: the same",
         },
         numbers={
-            '000557A4': ("portraits at 0xEEB000", addic(3, 3), '-31688', '-3318880'),
-            '000C71B0': ("portraits at 0xEEB000", addic(3, 3), '-10508', '-3297700'),
-            '001994B0': [("portraits at 0xEEB000", addic(4, 4), '-10088', '-3297280'), ("number of tips at 0xEEB2A0", addic(3, 3), '0x5034', '-347488')],
-            '003DC838': [("lists of cars, 25 -> 28", cmpwi(25), '0x19', '0x1C'), ("portraits at 0xEEB000", addic(29, 29), '-10088', '-3297280')],
-            '003FC6D8': ("lists of cars, 25 -> 28", cmpwi(29), '0x19', '0x1C'),
-            '003FCD88': ("lists of cars, 25 -> 28", cmpwi(3), '0x19', '0x1C'),
-            '003FDBB4': [("lists of cars, 25 -> 28", cmpwi(3), '0x19', '0x1C'), ("the same", cmpwi(29), '0x19', '0x1C')],
-            '003FE728': ("lists of cars, 25 -> 28", cmpwi(29), '0x19', '0x1C'),
-            '003FEC28': ("lists of cars, 25 -> 28", cmpwi(27), '0x19', '0x1C'),
-            '003FFDA0': ("lists of cars, 25 -> 28", cmpwi(27), '0x19', '0x1C'),
-            '00400108': ("lists of cars, 25 -> 28", cmpwi(26), '0x19', '0x1C'),
-            '00429188': ("lists of cars, 25 -> 28", cmpwi(22), '0x19', '0x1C'),
-            '00438C78': ("lists of cars, 25 -> 28", cmpwi(29), '0x19', '0x1C'),
-            '004448C8': [("lists of cars, 25 -> 28", cmpwi(24), '0x19', '0x1C'), ("the same", cmpwi(26), '0x19', '0x1C'), ("the same", cmpwi(27), '0x19', '0x1C')],
-            '0044DEF4': ("range of a car, 24 -> 27", cmpwi(28), '0x18', '0x1B', 2),
-            '004538A4': ("range of a car, 24 -> 27", cmpwi(30), '0x18', '0x1B', 2, 'first'),
-            '0046B460': ("lists of cars, 25 -> 28", cmpwi(27), '0x19', '0x1C'),
-            '0046C398': ("lists of cars, 25 -> 28", cmpwi(20), '0x19', '0x1C'),
-            '0046CCA4': [("lists of cars, 25 -> 28", cmpwi(24), '0x19', '0x1C'), ("the same", cmpwi(30), '0x19', '0x1C'), ("the same", cmpwi(25), '0x19', '0x1C')],
-            '0046D920': ("portraits at 0xEEB000", addic(29, 29), '-10088', '-3297280'),
-            '0046E348': ("portraits at 0xEEB000", addic(29, 29), '-10088', '-3297280'),
-            '0046EA8C': ("portraits at 0xEEB000", addic(30, 30), '-10088', '-3297280'),
-            '0046F144': ("lists of cars, 25 -> 28", cmpwi(27), '0x19', '0x1C'),
-            '0049B628': ("lists of cars, 25 -> 28", cmpwi(18), '0x19', '0x1C'),
-            '0049BFC8': ("lists of cars, 25 -> 28", cmpwi(27), '0x19', '0x1C'),
-            '0049C8E4': ("range of a car, 24 -> 27", cmpwi(5), '0x18', '0x1B'),
-            '0049DF20': ("lists of cars, 25 -> 28", cmpwi(24), '0x19', '0x1C'),
-            '0049E938': ("lists of cars, 25 -> 28", cmpwi(25), '0x19', '0x1C'),
-            '0049F6B8': ("range of a car, 24 -> 27", cmpwi(5), '0x18', '0x1B'),
-            '004A0E00': ("lists of cars, 25 -> 28", cmpwi(22), '0x19', '0x1C'),
-            '004BC9D8': ("lists of cars, 25 -> 28", cmpwi(3), '0x19', '0x1C'),
-            '004BDBE4': [("lists of cars, 25 -> 28", cmpwi(21), '0x19', '0x1C'), ("the same", cmpwi(29), '0x19', '0x1C'), ("the same", cmpwi(23), '0x19', '0x1C')],
-            '004BE050': ("lists of cars, 25 -> 28", cmpwi(27), '0x19', '0x1C'),
-            '004BF2C0': ("range of a car, 24 -> 27", cmpwi(4), '0x18', '0x1B'),
-            '004BFF58': ("range of a car, 24 -> 27", cmpwi(27), '0x18', '0x1B', 2),
-            '004C0448': ("lists of cars, 25 -> 28", cmpwi(28), '0x19', '0x1C'),
-            '004EB8F0': ("portraits at 0xEEB000", addic(4, 4), '-10088', '-3297280'),
+            '000557A4': ("portraits", addic(3, 3), '-31688', portrait('-31688')),
+            '000C71B0': ("portraits", addic(3, 3), '-10508', portrait('-10508')),
+            '001994B0': [("portraits", addic(4, 4), '-10088', portrait('-10088')), ("number of tips", addic(3, 3), '0x5034', tips('0x5034'))],
+            '003DC838': [("lists of cars, their end", cmpwi(25), '0x19', ROWS), ("portraits", addic(29, 29), '-10088', portrait('-10088'))],
+            '003FC6D8': ("lists of cars, their end", cmpwi(29), '0x19', ROWS),
+            '003FCD88': ("lists of cars, their end", cmpwi(3), '0x19', ROWS),
+            '003FDBB4': [("lists of cars, their end", cmpwi(3), '0x19', ROWS), ("the same", cmpwi(29), '0x19', ROWS)],
+            '003FE728': ("lists of cars, their end", cmpwi(29), '0x19', ROWS),
+            '003FEC28': ("lists of cars, their end", cmpwi(27), '0x19', ROWS),
+            '003FFDA0': ("lists of cars, their end", cmpwi(27), '0x19', ROWS),
+            '00400108': ("lists of cars, their end", cmpwi(26), '0x19', ROWS),
+            '00429188': ("lists of cars, their end", cmpwi(22), '0x19', ROWS),
+            '00438C78': ("lists of cars, their end", cmpwi(29), '0x19', ROWS),
+            '004448C8': [("lists of cars, their end", cmpwi(24), '0x19', ROWS), ("the same", cmpwi(26), '0x19', ROWS), ("the same", cmpwi(27), '0x19', ROWS)],
+            '0044DEF4': ("range of a car, the last", cmpwi(28), '0x18', LAST, 2),
+            '004538A4': ("range of a car, the last", cmpwi(30), '0x18', LAST, 2, 'first'),
+            '0046B460': ("lists of cars, their end", cmpwi(27), '0x19', ROWS),
+            '0046C398': ("lists of cars, their end", cmpwi(20), '0x19', ROWS),
+            '0046CCA4': [("lists of cars, their end", cmpwi(24), '0x19', ROWS), ("the same", cmpwi(30), '0x19', ROWS), ("the same", cmpwi(25), '0x19', ROWS)],
+            '0046D920': ("portraits", addic(29, 29), '-10088', portrait('-10088')),
+            '0046E348': ("portraits", addic(29, 29), '-10088', portrait('-10088')),
+            '0046EA8C': ("portraits", addic(30, 30), '-10088', portrait('-10088')),
+            '0046F144': ("lists of cars, their end", cmpwi(27), '0x19', ROWS),
+            '0049B628': ("lists of cars, their end", cmpwi(18), '0x19', ROWS),
+            '0049BFC8': ("lists of cars, their end", cmpwi(27), '0x19', ROWS),
+            '0049C8E4': ("range of a car, the last", cmpwi(5), '0x18', LAST),
+            '0049DF20': ("lists of cars, their end", cmpwi(24), '0x19', ROWS),
+            '0049E938': ("lists of cars, their end", cmpwi(25), '0x19', ROWS),
+            '0049F6B8': ("range of a car, the last", cmpwi(5), '0x18', LAST),
+            '004A0E00': ("lists of cars, their end", cmpwi(22), '0x19', ROWS),
+            '004BC9D8': ("lists of cars, their end", cmpwi(3), '0x19', ROWS),
+            '004BDBE4': [("lists of cars, their end", cmpwi(21), '0x19', ROWS), ("the same", cmpwi(29), '0x19', ROWS), ("the same", cmpwi(23), '0x19', ROWS)],
+            '004BE050': ("lists of cars, their end", cmpwi(27), '0x19', ROWS),
+            '004BF2C0': ("range of a car, the last", cmpwi(4), '0x18', LAST),
+            '004BFF58': ("range of a car, the last", cmpwi(27), '0x18', LAST, 2),
+            '004C0448': ("lists of cars, their end", cmpwi(28), '0x19', ROWS),
+            '004EB8F0': ("portraits", addic(4, 4), '-10088', portrait('-10088')),
             # the campaign's "pick best vehicle for event" and the page of the vehicle tips
-            '004EA8D0': ("lists of cars, 25 -> 28", cmpwi(29), '0x19', '0x1C'),
-            '004EAF28': ("lists of cars, 25 -> 28", cmpwi(30), '0x19', '0x1C'),
-            '004EB6E4': [("lists of cars, 25 -> 28", cmpwi(3), '0x19', '0x1C'), ("the same", cmpwi(28), '0x19', '0x1C')],
-            '004D8944': [("lists of cars, 25 -> 28", cmpwi(24), '0x18', '0x1B'), ("number of tips at 0xEEB2A0", addic(29, 29), '0x5034', '-347488')],
-            '004D8EEC': ("number of tips at 0xEEB2A0", addic(5, 5), '0x5034', '-347488'),
-            '004D9254': [("number of tips at 0xEEB2A0", addic(28, 3), '0x5034', '-347488'), ("the same", addic(4, 4), '0x5034', '-347488')],
+            '004EA8D0': ("lists of cars, their end", cmpwi(29), '0x19', ROWS),
+            '004EAF28': ("lists of cars, their end", cmpwi(30), '0x19', ROWS),
+            '004EB6E4': [("lists of cars, their end", cmpwi(3), '0x19', ROWS), ("the same", cmpwi(28), '0x19', ROWS)],
+            '004D8944': [("lists of cars, their end", cmpwi(24), '0x18', LAST), ("number of tips", addic(29, 29), '0x5034', tips('0x5034'))],
+            '004D8EEC': ("number of tips", addic(5, 5), '0x5034', tips('0x5034')),
+            '004D9254': [("number of tips", addic(28, 3), '0x5034', tips('0x5034')), ("the same", addic(4, 4), '0x5034', tips('0x5034'))],
             # pieces of 400108, 4448C8, 46C398, 46EA8C
-            '00400130': ("lists of cars, 25 -> 28", cmpwi(26), '0x19', '0x1C'),
-            '00400198': ("lists of cars, 25 -> 28", cmpwi(26), '0x19', '0x1C'),
-            '004001B0': ("lists of cars, 25 -> 28", cmpwi(26), '0x19', '0x1C'),
-            '00444980': [("lists of cars, 25 -> 28", cmpwi(24), '0x19', '0x1C'), ("the same", cmpwi(26), '0x19', '0x1C'), ("the same", cmpwi(27), '0x19', '0x1C')],
-            '00444B28': ("lists of cars, 25 -> 28", cmpwi(27), '0x19', '0x1C'),
-            '00444C24': ("lists of cars, 25 -> 28", cmpwi(27), '0x19', '0x1C'),
-            '00444F28': ("lists of cars, 25 -> 28", cmpwi(27), '0x19', '0x1C'),
-            '00444F38': ("lists of cars, 25 -> 28", cmpwi(27), '0x19', '0x1C'),
-            '00444F60': ("lists of cars, 25 -> 28", cmpwi(27), '0x19', '0x1C'),
-            '00444F64': ("lists of cars, 25 -> 28", cmpwi(27), '0x19', '0x1C'),
-            '0046C510': ("lists of cars, 25 -> 28", cmpwi(20), '0x19', '0x1C'),
-            '0046C57C': ("lists of cars, 25 -> 28", cmpwi(20), '0x19', '0x1C'),
-            '0046EB38': ("portraits at 0xEEB000", addic(30, 30), '-10088', '-3297280'),
-            '0046ECA8': ("portraits at 0xEEB000", addic(30, 30), '-10088', '-3297280'),
-            '0046ECD8': ("portraits at 0xEEB000", addic(30, 30), '-10088', '-3297280'),
+            '00400130': ("lists of cars, their end", cmpwi(26), '0x19', ROWS),
+            '00400198': ("lists of cars, their end", cmpwi(26), '0x19', ROWS),
+            '004001B0': ("lists of cars, their end", cmpwi(26), '0x19', ROWS),
+            '00444980': [("lists of cars, their end", cmpwi(24), '0x19', ROWS), ("the same", cmpwi(26), '0x19', ROWS), ("the same", cmpwi(27), '0x19', ROWS)],
+            '00444B28': ("lists of cars, their end", cmpwi(27), '0x19', ROWS),
+            '00444C24': ("lists of cars, their end", cmpwi(27), '0x19', ROWS),
+            '00444F28': ("lists of cars, their end", cmpwi(27), '0x19', ROWS),
+            '00444F38': ("lists of cars, their end", cmpwi(27), '0x19', ROWS),
+            '00444F60': ("lists of cars, their end", cmpwi(27), '0x19', ROWS),
+            '00444F64': ("lists of cars, their end", cmpwi(27), '0x19', ROWS),
+            '0046C510': ("lists of cars, their end", cmpwi(20), '0x19', ROWS),
+            '0046C57C': ("lists of cars, their end", cmpwi(20), '0x19', ROWS),
+            '0046EB38': ("portraits", addic(30, 30), '-10088', portrait('-10088')),
+            '0046ECA8': ("portraits", addic(30, 30), '-10088', portrait('-10088')),
+            '0046ECD8': ("portraits", addic(30, 30), '-10088', portrait('-10088')),
+        },
+        at={
+            **moved("the menu car has its paint", READY, 0xFD7350, '0x7350', '003FD570', '0049C900', '004A82B8'),
+            # the mixer that makes the paint keeps these bytes in its own object, + the car's number
+            **moved("the same, in the mixer", READY, MIXER + 900 + 0x17C, '0x17C', '000CAAA8', '000CAAE8', '000CABD4', '000CAED0', '000CAF28', '000CAF88', '000CB2BC', '003D3840', '003D3910', '004A67B8'),
+            **moved("has a paint of the player's", HAS_PAINT, 0x17B989C, '-26468', '003D35B8', '003DA2D8', '00444580', '0049D1E8', '004A08A4', '004A4338', '004A6AC4', '004BD974'),
+            **moved("the same, its first byte", HAS_PAINT, 0x17B989C, '-0x6764', '003DA2E8'),
+            **moved("colour of the car", CAR, 0x17B98B8, '-26440', '00085CD8', '0026D120', '003D3614', '00444618', '0046E600', '0046EBBC', '0049D2E8', '004A0928', '004A6138', '004A6DAC', '004A6F20', '004A6F6C', '004A6FDC',
+                    '004A7244', '004BD9E0'),
+            **moved("colour of the skin", SKIN, 0x17B991C, '-26340', '00085CF8', '0026D13C', '003D3708', '0044462C', '0046E604', '0046EBD8', '0049D2FC', '004A093C', '004A61C4', '004A70C0', '004A710C', '004A717C', '004A7248',
+                    '004BDA14'),
+            **moved("colour of the wheels", WHEEL, 0x17B9980, '-26240', '003D37B4', '0046E608', '0046EBDC', '0049D2F4', '004A0958', '004BD9E4'),
+            **moved("number of the skin", SKIN_INDEX, 0x17B99E4, '-26140', '003D30DC', '003D35F4', '004A76D0'),
+            **moved("how a side arm is held", ARM, 0xF52384, '0x2384', '003D98A8', '00453240', '004546BC', '004BF6D8'),
+            **moved("match rules: is the car free", FREE, 0x1609110, '0xE90', '00444A04', '0046CFB8', '004BDCEC'),
+            **moved("the same", FREE, 0x1609110, '-28400', '00453558', '004BEF40'),
+            **moved("match rules: most of a car", LIMIT, 0x1609142, '0xEC2', '00444A8C', '00444BC8', '00444BF4', '00444F88', '0046CDD8', '0046D044', '004BDD74', '004BDE34'),
+            **moved("the same, by number", LIMIT, 0x1609142, '0xB3E', '0044F2F0'),
+            **moved("match rules: how many have the car", COUNT, 0x160931D, '0x109D', '00444BDC', '004BDE28'),
+            **moved("text: name of the special", TEXT_SPECIAL, 9903, '0x26AF', '003FD990', '003FF860', '00453BEC', '0049CD88', '0049FDE8', '004BECA0'),
+            **moved("the same, by number", TEXT_SPECIAL, 9903, '0x232B', '004CC740'),
+            **moved("text: a tip", TEXT_TIPS, 17000, '0x4268', '00199848', '004D8E10', '004D9204', '004D953C', '004D95AC'),
+            '004A2A44': ("the game's own paint page: its end", '0x19', PAINT_ROWS),
+            '004A5CA0': ("the same", '0x19', PAINT_ROWS),
+            '004A68A8': ("the game's own paint page: the last", '0x18', PAINT_LAST),
+        },
+        after={
+            '00272804': 'tm_newcars_row_said',         # message 04: r3 = what the sender says (0..31) + 900 - the player's number (r4); r29 the player, r23 the message. 0 = the same car
         },
         before_call={
+            '00272840': 'tm_newcars_bot_row',          # message 04: a computer driver has another car (the call of 2B8168): r3 the player, r4 = 900 + 0..31
             '001DAFB8': 'tm_newcars_file',             # the name of the car's archive
             '0044F30C': 'tm_newcars_team',             # switch of teams
             '001BCCCC': 'tm_newcars_seconds',          # seconds driven, by car
@@ -892,7 +1023,7 @@ def blink_sites(lines):
     return out
 
 RECOMP = 'src/recomp'
-KINDS = 'overrides', 'trace', 'numbers', 'before_call', 'blinks'
+KINDS = 'overrides', 'trace', 'numbers', 'before_call', 'blinks', 'at', 'after'
 HEAD = re.compile(r'void func_([0-9A-F]{8})(_lifted)?\(ppu_context\* ctx\) \{')
 CALL = '        ctx->lr = 0x%s; func_'
 HOOK = '        { extern void %s(ppu_context*); %s(ctx); }'
@@ -961,6 +1092,16 @@ def tables(title):
                         if v[0] in hooks:
                             bad.append(f'{v[0]} is named twice, at {hooks[v[0]]} and at {a} ({here}): every place gets a hook of its own')
                         hooks[v[0]] = a
+                    elif k == 'at':
+                        what, was, now = v
+                        if not all(isinstance(x, str) for x in v) or was == now or int(a, 16) & 3:
+                            raise ValueError
+                    elif k == 'after':
+                        if call_in_full(v)[1] != 1 or int(a, 16) & 3:
+                            raise ValueError
+                        if v in hooks:
+                            bad.append(f'{v} is named twice, at {hooks[v]} and at {a} ({here}): every place gets a hook of its own')
+                        hooks[v] = a
                 except (TypeError, ValueError, KeyError, AttributeError):
                     bad.append(f'{here}: not written as described above GROUPS: {a!r}: {v!r}'); continue
                 for x in ('overrides', 'trace') if k in ('overrides', 'trace') else (k,):       # (both of these rename the function)
@@ -1162,15 +1303,53 @@ class Patch:
             elif len(p) != n:
                 self.wrong('before_call', ra, f'the call stands in {", ".join("func_" + self.inside(path, i) for path, i, _ in p)}: {len(p)} times, the entry says {n}')
 
+    def reach(self, addresses):
+        """The bodies an instruction at one of these addresses can stand in."""
+        # a function whose table of jumps has cases behind other functions was lifted up to the last of them, over those functions
+        behind = self.functions + ['G']; out = set()
+        far = [(int(b, 16), int(x, 16) + 0x4000) for b, x in self.label.items() if x >= behind[bisect.bisect_right(self.functions, b)]]
+        for a in addresses:
+            out.update(b for b in self.family(f'{a:08X}') if int(b, 16) <= a)
+            out.update(f'{b:08X}' for b, end in far if b <= a < end)
+        return out
+
+    def by_address(self, places):
+        """at, after: the instruction's line is found beside the program itself, as those of rate_places.txt are."""
+        at, after = ({int(a, 16): v for a, v in self.t[k].items()} for k in ('at', 'after')); found = collections.Counter()
+        last, places.last = places.last, max([places.last, *at, *after])
+        for b, text in self.bodies(self.reach([*at, *after])).items():
+            path, start, _ = self.at[b]; eol = self.eol[path]; lines = text.rstrip('\r').split(eol); offset = [0]
+            for s in lines:
+                offset.append(offset[-1] + len(s) + len(eol))
+            try:
+                where, _ = places.walk(int(b, 16), lines)
+            except rate_places.Odd as e:
+                self.bad.append(f'at, after, func_{b}: {e}'); continue
+            for a in sorted({*at, *after} & {a for a, k in where.items() if k}):
+                k = where[a]; s = lines[k]; found[a] += 1
+                if a in at:
+                    what, was, now = at[a]; there = [m.start() for m in re.finditer(r'(?<![\w.-])' + re.escape(was) + r'(?![\w.])', s)]
+                    if s.count(now) == 1 and not there:
+                        pass
+                    elif len(there) != 1 or now in s:
+                        self.wrong('at', f'{a:08X}', f'"{what}": {was} stands {len(there)} times in its line in func_{b}: {s.strip()[:160]}')
+                    else:
+                        self.edit(path, start + offset[k] + there[0], len(was), now, f'func_{b} at {a:X}: {was} -> {now}, {what}')
+                if a in after:
+                    hook = HOOK % (after[a], after[a]); behind = lines[k + 1] if k + 1 < len(lines) else ''
+                    if behind != hook and (' ctx->lr = 0x' in behind or re.search(r'\bgoto\b|\breturn\b|g_trampoline_fn|DRAIN_TRAMPOLINE', s)):
+                        self.wrong('after', f'{a:08X}', f'no place for a hook in func_{b}: {s.strip()[:100]}')
+                    elif behind != hook:
+                        self.edit(path, start + offset[k + 1], 0, hook + eol, f'{after[a]} behind {a:X} in func_{b}')
+        places.last = last
+        for kind, t in ('at', at), ('after', after):
+            for a in t:
+                if not found[a]:
+                    self.wrong(kind, f'{a:08X}', 'none of the lifted functions has a line for it')
+
     def rate(self, places):
         """What the game counts in pictures (rate_places.txt), in every body its instruction was lifted into."""
-        self.bad += places.bad; found = set(); n = changed = 0; want = set(self.rated)
-        # a function whose table of jumps has cases behind other functions was lifted up to the last of them, over those functions
-        behind = self.functions + ['G']
-        far = [(int(b, 16), int(x, 16) + 0x4000) for b, x in self.label.items() if x >= behind[bisect.bisect_right(self.functions, b)]]
-        for a in places.at:
-            want.update(b for b in self.family(f'{a:08X}') if int(b, 16) <= a)
-            want.update(f'{b:08X}' for b, end in far if b <= a < end)
+        self.bad += places.bad; found = set(); n = changed = 0; want = self.rated | self.reach(places.at)
         for b, text in self.bodies(want).items():
             path, start, _ = self.at[b]
             try:
@@ -1247,7 +1426,8 @@ def main():
         p = Patch(files, t, owner)
         p.replaced(); p.numbers(); p.blinks()               # (what goes to one and the same place stands there in this order)
         if 'rate' in t:
-            p.rate(rate_places.Places(**t['rate'], lowered=lambda line: VMXOPS.sub(vmxop, VSUMSWS.sub(vsumsws, line))))
+            places = rate_places.Places(**t['rate'], lowered=lambda line: VMXOPS.sub(vmxop, VSUMSWS.sub(vsumsws, line)))
+            p.by_address(places); p.rate(places)
         p.before_calls(); p.header(f'{args.recomp}/ppu_recomp.h')
         if p.left:
             p.bad.append(f'put in by an earlier run, and no table names it any more, which takes a fresh lift: {", ".join(dict.fromkeys(p.left))}')

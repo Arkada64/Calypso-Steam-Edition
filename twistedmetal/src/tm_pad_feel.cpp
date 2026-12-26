@@ -45,7 +45,7 @@ void feel(ppu_context* ctx, uint32_t port, uint32_t person, uint32_t plays, int 
     Seat& s = s_seat[port]; const uint32_t v = car_of(plays); if (!v) { s.car = 0; return; }      /* in somebody's turret, or not yet in the world: loose, his own colour */
     Now n; static const auto t0 = std::chrono::steady_clock::now(); n.t = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
     const bool heli = vm_read8(v + V_KIND) == 2; const uint32_t l = vm_read32(LAYOUT + 4u * port); const int layout = heli || l > 2 ? 0 : (int)l;
-    const TmNewCar* ours = tm_newcar_of(v); n.car = ours ? ours->type : vm_read32(v + V_TYPE);
+    const TmNewCar* ours = tm_newcar_of(v); n.car = ours ? ours->entry->number : vm_read32(v + V_TYPE);
     n.left = role_of(lt, layout); n.right = role_of(rt, layout); n.plays = !cellPad_port_drives_hook || cellPad_port_drives_hook(port);
     const float most = rf(v + V_MOST), has = rf(v + V_HEALTH); n.health = most > 0 ? std::clamp(100.0 * has / most, 0.0, 100.0) : 100; n.wrecked = (int32_t)vm_read32(v + V_LIFE) < 0 || !(has > 0); n.turbo = vm_read8(v + V_TURBO) != 0;
     const uint8_t mode = vm_read8(MODE); if (const uint32_t side = vm_read32(person + PLAYER_SIDE); mode >= 3 && mode <= 6 && side < 2) n.side = (int)side;

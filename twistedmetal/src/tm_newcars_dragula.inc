@@ -21,7 +21,7 @@ int s_holding; bool s_skulls_on, s_bone;      /* so many hold somebody; somethin
 constexpr V3 LENS{ 0, -11.05f, -.1f }, MOUTH{ 0, 9.5f, 1.6f };      /* the turbine's glass, where the skull comes out: feet on the car */
 
 Skull* holds(uint32_t v) { Skull* q = nullptr; if (v) for (auto& k : s_skulls) if (k.of && k.held == v && k.boom < 0 && k.fades < 0 && (!q || player(k.of) < player(q->of))) q = &k; return q; }      /* two PCs can take the same car at the same moment: every PC gives him to the lower number */
-bool hangs(uint32_t v) { return s_holding && holds(v); }
+bool hangs(uint32_t v) { return (s_holding && holds(v)) || lifted(v); }      /* or he lies in Mr. Slam's bucket */
 /* What the skull holds or throws is moved on every PC (speeds): a copy that only hears of it, 15 times a second, falls and jerks under the skull (two PCs, 170 ms: its speed jumped by 160 ft/s, now by 20). The turbine's pushes are smooth without that: they move a car, or Talon, only where he is driven. */
 void shove(Game& f, uint32_t v, V3 vel, V3 spin) { if (own(v)) speeds(f, v, vel, spin); }
 Skull* skull_of(const Special& s) { return s.skull && s.skull->of == s.veh ? s.skull : nullptr; }

@@ -67,7 +67,7 @@ struct Said { int step = TM_START_OPENING; double began = 0, share = -1; unsigne
 struct Still { int w = 0, h = 0; std::vector<uint8_t> px; };          /* 32-bit, top row first */
 struct Note { std::atomic<bool> ready{ false }; bool times = false, fresh = false; std::string path, card, was; };      /* times: this PC's own; fresh: shaders were never prepared for this card and driver */
 std::mutex& s_mx = *new std::mutex; Said& s_said = *new Said; Still& s_still = *new Still; Note& s_note = *new Note;
-std::atomic<bool> s_on, s_lives, s_closing, s_asked, s_pressed; bool s_opened; double s_opened_at; int s_fail_code = 1;
+std::atomic<bool> s_on, s_lives, s_words, s_closing, s_asked, s_pressed; bool s_plain; bool s_opened; double s_opened_at; int s_fail_code = 1;
 HWND s_wnd; HANDLE s_wnd_there, s_still_there; DWORD s_wnd_thread;
 
 /* the program ends here and now. What it said last gets out first: stdout and stderr lead through a pipe in memory (ps3_stdio.h), and fflush alone ends there: the setup missed the "up" of a start that was fine */
@@ -386,13 +386,28 @@ std::wstring asked(const std::wstring& ask, int pad)      /* %s: the key, and th
     std::wstring s = ask; const size_t i = s.find(L"%s"); if (i != s.npos) s.replace(i, 2, pad == PAD_KIND_NONE ? L"ENTER" : pad == PAD_KIND_XBOX ? L"ENTER OR A" : pad == PAD_KIND_NSW ? L"ENTER OR B" : L"ENTER OR CROSS"); return s;
 }
 
+/* The picture does not live (Wine cannot lay one over the window) or shall not (TM_START_SCREEN=2, the launcher's careful way): the window says by plain means what it is doing, on the still or on black.
+   Not any more once the game shows its own pictures there. */
+void words(HDC dc, int W, int H)
+{
+    Said s; { std::lock_guard<std::mutex> l(s_mx); s = s_said; } if (s.step >= TM_START_TITLE || s.end) return; static int pad = PAD_KIND_NONE; if (s_asked) pad_down(pad);
+    const float u = std::min(H / 720.0f, W / 900.0f); int y = H - (int)(150 * u); SetBkMode(dc, TRANSPARENT); SetTextAlign(dc, TA_CENTER | TA_TOP);
+    const auto say = [&](const std::wstring& t, int size, int weight, COLORREF c) {
+        const HFONT f = CreateFontW(-(int)(size * u), 0, 0, 0, weight, 0, 0, 0, DEFAULT_CHARSET, 0, 0, ANTIALIASED_QUALITY, VARIABLE_PITCH | FF_SWISS, L"Segoe UI"), was = (HFONT)SelectObject(dc, f);
+        SetTextColor(dc, 0); TextOutW(dc, W / 2 + 1, y + 1, t.c_str(), (int)t.size()); SetTextColor(dc, c); TextOutW(dc, W / 2, y, t.c_str(), (int)t.size()); SelectObject(dc, was); DeleteObject(f); y += (int)(size * 1.4f * u); };
+    say(s.head.empty() ? L"STARTING" : s.head, 26, FW_BOLD, RGB(242, 236, 228)); const bool late = s.step >= TM_START_GAME && now_ms() - s.began > 60000;
+    if (s.all) say(thousands(s.done) + L" of " + thousands(s.all), 17, FW_NORMAL, RGB(207, 198, 188));
+    if (late || !s.line.empty()) say(late ? L"This takes longer than usual. If it does not go on, close the window and start again." : s.line, 17, FW_NORMAL, RGB(207, 198, 188));
+    if (!s.ask.empty()) say(asked(s.ask, pad), 17, FW_BOLD, RGB(242, 236, 228));
+}
+
 DWORD WINAPI thread(LPVOID)
 {
     SetThreadDescription(GetCurrentThread(), L"start-picture"); SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL); CoInitializeEx(nullptr, COINIT_MULTITHREADED);
-    ComPtr<IWICImagingFactory> wic; CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&wic)); if (wic && !picture(wic.Get(), ART_STILL, GUID_WICPixelFormat32bppBGR, 4, s_still.w, s_still.h, s_still.px)) s_still.w = 0;
+    ComPtr<IWICImagingFactory> wic; if (!s_plain) CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&wic)); if (wic && !picture(wic.Get(), ART_STILL, GUID_WICPixelFormat32bppBGR, 4, s_still.w, s_still.h, s_still.px)) s_still.w = 0;
     const double t_still = now_ms(); double t_art = 0, t_abc = 0, t_code = 0; bool abc = false; SetEvent(s_still_there); if (WaitForSingleObject(s_wnd_there, 0) == WAIT_OBJECT_0) InvalidateRect(s_wnd, nullptr, FALSE);      /* the window did not wait for it */
-    auto p = std::make_unique<Picture>(); p->wic = wic.Get(); std::thread more([&] { CoInitializeEx(nullptr, COINIT_MULTITHREADED); note_read(); art(wic.Get(), p->art); t_art = now_ms(); CoUninitialize(); }), text([&] { CoInitializeEx(nullptr, COINIT_MULTITHREADED); abc = p->letters(); t_abc = now_ms(); CoUninitialize(); }), code([&] { shaders(p->code); t_code = now_ms(); });
-    bool ok = p->device(); const double t_dev = now_ms(); more.join(); text.join(); code.join(); ok = ok && abc && p->make(); const double t_make = now_ms();
+    auto p = std::make_unique<Picture>(); p->wic = wic.Get(); std::thread more([&] { CoInitializeEx(nullptr, COINIT_MULTITHREADED); note_read(); if (!s_plain) art(wic.Get(), p->art); t_art = now_ms(); CoUninitialize(); }), text([&] { CoInitializeEx(nullptr, COINIT_MULTITHREADED); abc = !s_plain && p->letters(); t_abc = now_ms(); CoUninitialize(); }), code([&] { if (!s_plain) shaders(p->code); t_code = now_ms(); });
+    bool ok = !s_plain && p->device(); const double t_dev = now_ms(); more.join(); text.join(); code.join(); ok = ok && abc && p->make(); const double t_make = now_ms();
     while (ok && !s_closing && WaitForSingleObject(s_wnd_there, 100) != WAIT_OBJECT_0) { std::lock_guard<std::mutex> l(s_mx); if (s_said.end) ok = false; }
     ok = ok && !s_closing && p->layer(s_wnd); const double t_layer = now_ms();
     Bar bar; double t0 = 0, last = 0, beat = 0, clock = 0, out = 0, gap = 0, shown = 0, counted = 0, step_began = s_opened_at, took[TM_START_STEPS] = {}; unsigned frames = 0; bool slow = false, slow_shaders = false, pad_was = true; int step = TM_START_OPENING, pad = PAD_KIND_NONE;
@@ -427,7 +442,12 @@ DWORD WINAPI thread(LPVOID)
     if (frames) p->away(); s_lives = false; const double t_end = now_ms(); p.reset(); wic.Reset();
     fprintf(stderr, "[start] %6.0f ms: the picture is gone (%u drawn in %.1f s, longest gap %.1f ms)\n", t_end, frames, frames ? (t_end - shown) / 1000 : 0.0, gap); fflush(stderr);
     if (!out && s_wnd) InvalidateRect(s_wnd, nullptr, FALSE);
-    for (bool still = !out; still && !s_closing; Sleep(20)) { std::lock_guard<std::mutex> l(s_mx); still = !s_said.end; }      /* it could not be made, or its device was lost: the window keeps the still until the game draws */
+    s_words = !out; std::wstring said; double at = 0;
+    for (bool still = !out; still && !s_closing; Sleep(20)) {      /* it could not be made, or its device was lost: the window keeps the still, with words on it, until the game draws */
+        Said s; { std::lock_guard<std::mutex> l(s_mx); s = s_said; } still = !s.end; if (s.step >= TM_START_TITLE || WaitForSingleObject(s_wnd_there, 0) != WAIT_OBJECT_0) continue;
+        if (s_asked) { const bool d = pad_down(pad); if (d && !pad_was && GetForegroundWindow() == s_wnd) s_pressed = true; pad_was = d; }
+        const double now = now_ms(); if (now - at < 300) continue; at = now; const std::wstring is = s.head + L"|" + s.line + L"|" + s.ask + L"|" + std::to_wstring(s.done) + (s.step >= TM_START_GAME && now - s.began > 60000 ? L"|late" : L""); if (is != said) { said = is; InvalidateRect(s_wnd, nullptr, FALSE); } }
+    s_words = false;
     s_on = false;
     if (out > 0 && step == TM_START_TITLE) {      /* what this start took, for the next one's bar; a slower one counts less */
         took[step] = out - step_began; for (int i = 0; i < TM_START_STEPS; i++) if (took[i] > 0 && !(slow_shaders && (i == TM_START_SHADERS || i == TM_START_GAME))) s_usual[i] += (took[i] - s_usual[i]) * (!s_note.times ? 1 : took[i] < s_usual[i] ? .7 : .35); note_write(); }
@@ -448,7 +468,9 @@ void check_open()
 /* ---- the window's side (its own thread) ---- */
 int on_paint(void* w, void* hdc)
 {
-    const HDC dc = (HDC)hdc; RECT r; if (!GetClientRect((HWND)w, &r) || r.right <= 0 || r.bottom <= 0) return 1; const int W = r.right, H = r.bottom;
+    HDC dc = (HDC)hdc; RECT r; if (!GetClientRect((HWND)w, &r) || r.right <= 0 || r.bottom <= 0) return 1; const int W = r.right, H = r.bottom;
+    if (s_on && s_words && !s_lives) {      /* drawn beside the window first: it does not flicker */
+        if (const HDC m = CreateCompatibleDC(dc)) { const HBITMAP b = CreateCompatibleBitmap(dc, W, H); const HGDIOBJ was = SelectObject(m, b); s_words = false; on_paint(w, m); s_words = true; words(m, W, H); BitBlt(dc, 0, 0, W, H, m, 0, 0, SRCCOPY); SelectObject(m, was); DeleteObject(b); DeleteDC(m); return 1; } }
     if (!s_on || s_lives || WaitForSingleObject(s_still_there, 0) != WAIT_OBJECT_0 || !s_still.w) { FillRect(dc, &r, (HBRUSH)GetStockObject(BLACK_BRUSH)); return 1; }
     /* as high as the window; what is left at the sides (or under it, in a narrow window) is its last column or row, drawn out: dark there */
     const float u = std::min(H / 720.0f, W / 700.0f), k = 720 * u / s_still.h; const int dw = (int)std::lround(s_still.w * k), dh = std::min(H, (int)std::lround(720 * u)), x = (W - dw) / 2;
@@ -492,7 +514,7 @@ void on_presented(unsigned draws)      /* first black pictures, then the title's
 void tm_start_open(void)
 {
     if (const char* c = getenv("TM_CHECK"); c && atoi(c)) { check_open(); return; }
-    s_opened = true; g_rsx_start.paint = on_paint; const char* e = getenv("TM_START_SCREEN"); if (e && !atoi(e)) return;      /* the window is black */
+    s_opened = true; g_rsx_start.paint = on_paint; const char* e = getenv("TM_START_SCREEN"); if (e && !atoi(e)) return;      /* the window is black */ s_plain = e && atoi(e) == 2;
     if (const auto f = (BOOL(WINAPI*)(HANDLE))(void*)GetProcAddress(GetModuleHandleA("user32.dll"), "SetProcessDpiAwarenessContext")) { const char* d = getenv("PS3_DPI_AWARE"); if (!d || atoi(d)) f((HANDLE)(INT_PTR)-4); }      /* before anything here asks for a size (rsx_null_backend.c) */
     s_wnd_there = CreateEventW(nullptr, TRUE, FALSE, nullptr); s_still_there = CreateEventW(nullptr, TRUE, FALSE, nullptr); s_said.began = s_opened_at = now_ms(); s_on = true;
     g_rsx_start.window = on_window; g_rsx_start.key = on_key; g_rsx_start.close = on_close; g_rsx_start.pipelines = on_pipelines; g_rsx_start.now = on_now; g_rsx_start.presented = on_presented;
@@ -516,7 +538,7 @@ void tm_start_fail(const char* head, const char* line, int code)
     if (!s_opened) return;
     { std::lock_guard<std::mutex> l(s_mx); s_said.fail = true; s_said.end = false; s_said.head = wide(head); s_said.line = wide(line); } tm_start_key("PRESS %s TO CLOSE");
     const auto wait = [] { MSG m; MsgWaitForMultipleObjects(0, nullptr, FALSE, 30, QS_ALLINPUT); while (GetCurrentThreadId() == s_wnd_thread && PeekMessageA(&m, nullptr, 0, 0, PM_REMOVE)) { TranslateMessage(&m); DispatchMessageA(&m); } };
-    for (const double t = now_ms(); s_on && !s_lives && now_ms() - t < 4000;) wait();      /* a start can fail before the picture is there */
+    for (const double t = now_ms(); s_on && !s_lives && !s_words && now_ms() - t < 4000;) wait();      /* a start can fail before the picture is there */
     if (!s_lives) MessageBoxW(nullptr, (wide(head) + L"\n\n" + wide(line)).c_str(), L"Calypso - Twisted Metal", MB_ICONWARNING); else while (s_lives && IsWindow(s_wnd) && !tm_start_key_pressed()) wait();
     gone((UINT)code);
 }

@@ -32,7 +32,9 @@ function open(m) {
   win.on('maximize', () => { say({ calypso: 'maximized', on: true }); told(); });
   win.on('unmaximize', () => { say({ calypso: 'maximized', on: false }); told(); });
   win.on('close', e => { if (!leaving) { e.preventDefault(); say({ calypso: 'close' }); } });
-  win.once('ready-to-show', () => { win.show(); say({ calypso: 'maximized', on: win.isMaximized() }); });
+  let up = false; const showIt = why => { if (up || win.isDestroyed()) return; up = true; win.show(); say({ calypso: 'log', text: 'shown, ' + why }); say({ calypso: 'maximized', on: win.isMaximized() }); };
+  win.once('ready-to-show', () => showIt('ready')); setTimeout(() => showIt('without waiting for the page any longer'), 10000);      // (an engine that never says so would stay a program without a window)
+  let tries = 0; win.webContents.on('did-fail-load', (e, code, what, u, main) => { if (!main || code === -3) return; say({ calypso: 'log', text: 'page not loaded: ' + what }); if (tries++ < 3) setTimeout(() => win.loadURL(home + '/index.html'), 1000); });
   win.loadURL(m.url);
 }
 

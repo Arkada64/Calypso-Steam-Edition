@@ -1,6 +1,7 @@
 //! Who is here, which address everybody has, who meets whom and what the one may know of the other. No sockets and no clock in here: what came in goes in together with the time, what is to be done
 //! about it comes out (`out`), so that the tests can play an hour in a moment.
 
+use crate::banned::{Banned, Pc};
 use crate::sys::{Bucket, Random};
 use crate::wire::*;
 use std::collections::hash_map::RandomState;
@@ -82,6 +83,8 @@ pub struct Player {
     game: Game,
     token: u32,
     from: IpAddr,                                   // of his control connection
+    pcs: Vec<Pc>,                                   // what his PC says it is: nobody else's business, only `banned` looks at it
+    came: u64,
     pub lan: Option<Ipv4Addr>,                      // his address in the players' network
     seen4: Option<Seen>, seen6: Option<Seen>,       // his game's UDP socket from outside, by his probes; only addresses that are his (`probe`)
     says: Vec<Way>,                                 // how he can be reached by his own account
@@ -98,6 +101,7 @@ pub struct Count { pub most: usize, pub joined: u64, pub meetings: u64, pub list
 pub struct Players {
     pub out: Vec<Do>,
     pub count: Count,
+    pub banned: Banned,
     random: Random,
     players: HashMap<Id, Player>,
     at: HashMap<Ipv4Addr, Id>,
@@ -119,7 +123,7 @@ pub fn houses(a: IpAddr) -> impl Iterator<Item = ((IpAddr, u32), f64)> { [(64, 1
 fn usable(a: Ipv4Addr) -> bool { let o = a.octets(); o[..2] == NET && (1..=253).contains(&o[2]) && (2..=254).contains(&o[3]) }
 fn printable(b: &[u8]) -> bool { b.iter().all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_')) }
 /// PSN's rule for online IDs: 3 to 16 letters, digits, '-' and '_', a letter first.
-fn name_ok(b: &[u8]) -> bool { (3..=16).contains(&b.len()) && b[0].is_ascii_alphabetic() && printable(b) }
+pub fn name_ok(b: &[u8]) -> bool { (3..=16).contains(&b.len()) && b[0].is_ascii_alphabetic() && printable(b) }
 
 impl Player {
     fn public4(&self) -> Option<IpAddr> { if self.from.is_ipv4() { Some(self.from) } else { self.seen4.map(|s| s.ip) } }
@@ -150,7 +154,7 @@ impl Player {
 impl Players {
     pub fn new(now: Instant) -> std::io::Result<Self> {
         Ok(Self {
-            out: vec![], count: Count::default(), random: Random::open()?, players: HashMap::new(), at: HashMap::new(), kept: HashMap::new(), homes: HashMap::new(),
+            out: vec![], count: Count::default(), banned: Banned::default(), random: Random::open()?, players: HashMap::new(), at: HashMap::new(), kept: HashMap::new(), homes: HashMap::new(),
             pipe: Bucket::new(now, PIPE.0, PIPE.1), words: RandomState::new(),
         })
     }
@@ -160,11 +164,14 @@ impl Players {
     #[cfg(test)]
     pub fn remembered(&self) -> usize { self.kept.len() + self.homes.len() }
 
-    /// title [12] | name [16] | port u16 (not used any more) | version: length u16, text   ->   user u32 | public IPv4 address [4] | token u32 | 0 u8
+    /// title [12] | name [16] | port u16 (not used any more) | version: length u16, text | his PC (from 1.1.5 on): how many u8, each [16]   ->   user u32 | public IPv4 address [4] | token u32 | 0 u8
     pub fn hello(&mut self, now: Instant, from: IpAddr, b: &mut In, version: Option<&str>) -> Result<(Id, Out), No> {
         let (t, name, _) = (some(b.text(12))?, some(b.text(16))?, some(b.u16())?);
         if !name_ok(name) || t.is_empty() || !printable(t) { return Err(E_BAD_REQUEST.into()); }
         let has = b.blob().unwrap_or_default();
+        let pcs: Vec<Pc> = (0..b.u8().unwrap_or(0).min(4)).map_while(|_| b.array()).filter(|p| *p != [0; 16]).collect();
+        // before the version: what a banned player comes with is to be known even if he has an old game
+        if let Some((left, why)) = self.banned.is(now, &String::from_utf8_lossy(name), from, &pcs) { return Err(No(E_BANNED, Out::default().u32(left).blob(why.as_bytes()))); }
         if let Some(v) = version.filter(|v| v.as_bytes() != has) { return Err(No(E_VERSION, Out::default().blob(v.as_bytes()))); }
         let mut game: Game = ([0; 12], has.to_vec());
         game.0[..t.len()].copy_from_slice(t);
@@ -175,9 +182,10 @@ impl Players {
         if self.players.len() >= MAX_PLAYERS || houses(from).any(full) { return Err(E_LIMIT.into()); }
         let (mut id, token) = (0, self.random.u32());
         while id == 0 || self.players.contains_key(&id) { id = self.random.u32(); }
+        self.banned.came(now, &name, from, &pcs);
         let b = |most, rate| Bucket::new(now, most, rate);
         self.players.insert(id, Player {
-            name, game, token, from, lan: None, seen4: None, seen6: None, says: vec![], news: None, met: vec![], vain: vec![],
+            name, game, token, from, pcs, came: self.banned.wall(now), lan: None, seen4: None, seen6: None, says: vec![], news: None, met: vec![], vain: vec![],
             asks: b(160.0, 20.0), asked: b(ASKED.0, ASKED.1), probes: b(16.0, 5.0), looks: b(4.0, 1.0), room: None,
         });
         self.count.most = self.count.most.max(self.players.len());
@@ -247,6 +255,20 @@ impl Players {
         if let Some(p) = self.players.get_mut(&me) { (p.lan, p.room) = (Some(ip), room); }
         self.count.joined += 1;
         Ok(ip)
+    }
+
+    /// Who is here, for `Banned::tell`.
+    pub fn here(&self) -> String {
+        // how many people are in his room: the only thing in what a host says that is looked at here (Twisted Metal's answer to a search, 300 bytes)
+        let people = |r: &Room| if r.what.len() == 300 { r.what[298].clamp(1, 16) } else { 1 };
+        let mut l: Vec<String> = self.players.values().filter(|p| p.lan.is_some()).map(|p| format!("here {} {} {}\n", p.name, p.came, p.room.as_ref().map_or("-".into(), |r| people(r).to_string()))).collect();
+        l.sort();
+        l.concat()
+    }
+
+    /// Who of those that are here is kept out by now. It may find a house or a PC whose others it has passed already: then `Banned::look` asks for another round.
+    pub fn unwanted(&mut self, now: Instant) -> Vec<Id> {
+        self.players.iter().filter(|(_, p)| self.banned.is(now, &p.name, p.from, &p.pcs).is_some()).map(|(id, _)| *id).collect()
     }
 
     fn remove(&mut self, id: Id) -> Option<Player> {

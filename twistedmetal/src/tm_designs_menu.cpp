@@ -25,9 +25,9 @@ namespace {
 enum : uint32_t { VEHICLE = 0x00D07618u, SPLIT = 0x00D07718u, NET = 0x00D08028u, STORY = 0x00D05140u, COOP = 0x00D051C0u, ROOM = 0x00D06098u, MATCH = 0x00D06910u };      /* the seven pages, by their vtables */
 enum : uint32_t { L2 = 2, R2 = 5 };      /* as a page names its buttons */
 constexpr uint32_t FRONT_END = 0x00F52408u, SOUND = 0x00F58BBCu, RECORDS = 0x01695300u, ONLINE = 0x0156CF24u, TELL = 0x015D21D0u;      /* TELL: a pad's record goes to the others again */
-constexpr uint32_t PROFILE = 0x011F83B8u, HAS_PAINTS = 0x017B989Cu, PAINTER = 0x00FD6E50u, READY = 0x00FD7350u, PAINTED = 0x00FD7378u;
+constexpr uint32_t PROFILE = 0x011F83B8u, HAS_PAINTS = TM_ROW_PAINTS, PAINTER = 0x00FD6E50u, READY = TM_ROW_READY, PAINTED = 0x00FD7378u;
 constexpr uint32_t EMPTY = 0x00CD30A8u, PAINT_CLIP = TM_DESIGN_TEXT_MENU, DESIGN_LABEL = TM_DESIGN_TEXT_MENU + 0x40u, MATCH_LINE = TM_DESIGN_TEXT_MENU + 0x80u;      /* texts that a page's items keep pointing at; MATCH_LINE: 0x80 bytes a pad */
-constexpr uint32_t CARS = 25u;      /* 900 .. 924 have a row in the game's tables, the new cars have none, nor a use for it (916) */
+constexpr uint32_t CARS = 25u;      /* 900 .. 924 have a row in the game's tables, the new cars have none, nor a use for it (916, 906) */
 bool its_own(uint32_t veh) { return veh - 900u < CARS && !tm_newcar(veh); }
 
 uint32_t put8(uint32_t at, const std::string& s) { for (uint32_t i = 0; i <= s.size(); i++) vm_write8(at + i, (uint8_t)s.c_str()[i]); return at; }
@@ -116,14 +116,14 @@ uint32_t pad_of(Frame& f, uint32_t page) { const uint32_t p = own_call(f, page, 
 /* The car a page shows, 0 = none just now. free: he has not taken it yet */
 uint32_t car_of(uint32_t page, uint32_t pad, bool& free)
 {
-    const auto on = [&](uint32_t at) { const uint32_t w = vm_read32(page + at), veh = w ? 900u + (uint32_t)place(w) : 0u; return veh - 900u < 32u ? veh : 0u; }; free = true;
+    const auto on = [&](uint32_t at) { const uint32_t w = vm_read32(page + at), veh = w ? 900u + (uint32_t)place(w) : 0u; return veh - 900u < TM_DESIGN_CARS ? veh : 0u; }; free = true;
     switch (vm_read32(page)) {
     case VEHICLE: return on(0x90u);
     case SPLIT: free = !vm_read8(page + 0x168u); return on(0x11Cu);
     case NET: free = !vm_read8(page + 0x1A0u); return on(0x100u);
     case STORY: {      /* steps 0 to 2: the wheel holds the car of this step; behind them it holds the sidearm, and the page shows the last car chosen. An event without a garage (5A6E0) goes from the first step to the fourth */
         if (vm_read8(page + 0xCDu) < 3u) return on(0xC4u);
-        const uint32_t e = 0x00F37884u + 79u * (uint32_t)(int16_t)vm_read16(page + 0xDAu), veh = 900u + vm_read16(page + (vm_read8(e) != 4u && !vm_read8(e + 1u) ? 0xD0u : 0xD4u)); return veh - 900u < 32u ? veh : 0u; }
+        const uint32_t e = 0x00F37884u + 79u * (uint32_t)(int16_t)vm_read16(page + 0xDAu), veh = 900u + vm_read16(page + (vm_read8(e) != 4u && !vm_read8(e + 1u) ? 0xD0u : 0xD4u)); return veh - 900u < TM_DESIGN_CARS ? veh : 0u; }
     case COOP: return vm_read8(page + 0xC1u) < 2u ? on(0xB8u) : s_shown[pad].page == page ? s_shown[pad].car : 0u;      /* the wheel holds the sidearm then */
     case ROOM: return place(vm_read32(page + 0x1F8u) + 0x1Au) == 2 ? on(0x810u) : 0u;      /* its row of tabs stands on VEHICLE */
     case MATCH: free = !vm_read8(page + 0x128u); return on(0xF0u); }

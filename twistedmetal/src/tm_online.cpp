@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <chrono>
 #include <mutex>
+#include <string>
 #include <thread>
 #include "ppu_recomp.h"
 #include "tm_addr.h"
@@ -96,6 +97,39 @@ static int64_t ms() { using namespace std::chrono; return duration_cast<millisec
  * A room's life is therefore 1 3 | 4 6 (5) 3 | 4 6 (5) 3 | 2 0. "In a room" is 3 AND MORE (the title asks it that way too, 0x002A4CEC), never 6 alone. What the room does is
  * u32[0x016084C0]: 2 people sit in the room, 3 the host has started and the clock runs, 4 to 8 it loads, 9 the match runs, 10 to 12 it is over. */
 
+/* The room is called like its host, in the list, in the room and wherever else the title says it: all of them have it from these 64 bytes, which every player's PC has for itself. When the host
+ * leaves and another player takes over, his name goes there, also in place of one that somebody typed. A room this player makes or joins keeps the name it has. */
+constexpr uint32_t ROOM_NAME = 0x0156CF5Eu, ROOM_NAME_SIZE = 0x40u;
+static int s_room_host = -1; static bool s_room_new, s_page_new;      /* his number, -1: in no room; the name of the new one is not there yet; the page has not been told */
+static uint32_t player_name(uint32_t c, char out[24])      /* the first player of the PC with this number: his length, 0: not known yet */
+{
+    constexpr uint32_t PLAYERS = 0x01695380u, PLAYER = 0x200u, OWNER = 0x01609080u /* s8 for each place */, SEATS = 0x016084C4u /* s8 [number][controller]: his place */;
+    const uint32_t seat = vm_read8(SEATS + 4u * c); uint32_t n = 0;
+    for (uint32_t i = 0; i < 17u && !n; i++) {
+        const uint32_t p = i ? i - 1u : seat, e = PLAYERS + PLAYER * p; if (p >= 16u || vm_read8(OWNER + p) != c || vm_read32(e + 8u) != c) continue;
+        uint8_t s[21]; bool word = false; for (uint32_t k = 0; k < 20u; k++) s[k] = vm_read8(e + 0xCu + k); s[20] = 0;
+        for (uint32_t k = 0; s[k];) {      /* it came from his PC: whole letters only, nothing that is no letter */
+            const uint32_t b = s[k], l = b < 0x80u ? 1u : b >= 0xC2u && b < 0xE0u ? 2u : (b & 0xF0u) == 0xE0u ? 3u : 0u; uint32_t have = 1; while (have < l && (s[k + have] & 0xC0u) == 0x80u) have++;
+            if (l && have == l && b >= 32u && b != 127u && !(b == 0xC2u && s[k + 1u] < 0xA0u)) { memcpy(out + n, s + k, l); n += l; word |= b != ' '; }
+            k += have; }
+        if (!word) n = 0; }
+    return n;
+}
+static void room_host(uint32_t session, uint32_t host, bool own)
+{
+    static uint32_t in; static bool mine; if (s_room_host < 0 || session != in) { in = session; s_room_host = (int)host; mine = own; s_room_new = s_page_new = false; return; }
+    /* Whoever joins is his own host for the library's first moments (runs/f_room_dry_1_b: "this player", then the real one). A host who is still there hands his room to nobody: from this player to another is no change. */
+    if ((int)host != s_room_host) { s_room_host = (int)host; s_room_new |= !mine; mine = own; }
+    char name[24]; const uint32_t n = s_room_new ? player_name(host, name) : 0; if (!n) return;      /* asked again */
+    for (uint32_t i = 0; i < ROOM_NAME_SIZE; i++) vm_write8(ROOM_NAME + i, i < n ? (uint8_t)name[i] : 0);
+    s_room_new = false; s_page_new = true; fprintf(stderr, "[online] a new host: the room is called %.*s\n", (int)n, name); fflush(stderr);
+}
+void tm_room_name(ppu_context* ctx, uint32_t page)      /* tm_bots.cpp, the page GAME ROOM, once a frame: it takes the name when it is entered (0x0044BA70) and shows its own copy in every frame (0x00451970) */
+{
+    if (!s_page_new || (int32_t)vm_read32(0x0156CF24u) < 3) return;
+    s_page_new = false; Frame f(ctx); f.call(0x0035AF20u, page + 0x1A12u, 0x50u, ROOM_NAME);
+}
+
 /* Who the host of the room is, in the room and in the match, also after a change of host. Two players who cannot reach each other send through him, and a room is in the server's list while
  * its host says it is his. It is the host of the library's connection (0x0072373C, NetGetHost), who answers searches (0x00727B80) and is there as long as the room is. The number at
  * 0x0156CF3C is the match's session master: nobody, and an old number, whenever no match runs. */
@@ -105,12 +139,12 @@ static void who_hosts(ppu_context* ctx, uint32_t type)
     constexpr uint32_t STATE = 0x0156CF24u, ME = 0x0156CF30u, SESSION = 0x0156CF34u, ROW = 0x01652B28u /* a number's record: the number, negative: nobody; +0x10 his address as text */, ASKED = 0x0156CFD8u /* the host this player joined */;
     static int32_t was; static int beat; const int32_t at = type == 1u ? (int32_t)vm_read32(STATE) : 0;
     if (at == 2 && !s_own) { was = at; return; }      /* on the way out: the last words of this player may have to go through him */
-    uint8_t ip[4] = {}; bool own = false;
+    uint8_t ip[4] = {}; bool own = false; if (at < 3) s_room_host = -1;
     if (at >= 3) {
         if (at == was && ++beat % 8) return;      /* it takes the library's lock */
         const uint32_t session = vm_read32(SESSION); uint32_t host = 256; if (session) { Frame f(ctx); vm_write32(f.local(0), 256); if (!f.call(0x0072373Cu, session, f.local(0))) host = vm_read32(f.local(0)); }
         if (host > 16u) return;      /* no host for a moment: the next one comes; asked again in the next frame if this was the first time */
-        was = at;
+        was = at; room_host(session, host, host == vm_read32(ME));
         if (host == vm_read32(ME)) { np_vlan_ip(ip, 0); own = true; }
         else {
             const uint32_t row = ROW + host * 0xE8u; char s[17]; for (uint32_t k = 0; k < 16; k++) s[k] = (char)vm_read8(row + 0x10u + k); s[16] = 0; unsigned n[4]; char more;
@@ -159,6 +193,26 @@ void tm_piece_fits(ppu_context* ctx)      /* 0x0073A690; r29: the whole message,
 
 static int64_t s_visit;      /* the player has come to a page of online play and has not been told what is wrong; 0: nothing to say */
 static bool s_told, s_first; /* said since the network started; the list has not been open since: its start and the list that opens after it are one visit */
+/* The server keeps this player out: why and for how long yet. false: it does not. */
+bool tm_ban_notice()
+{
+    char why[641]; uint32_t left; if (!np_vlan_ban(why, sizeof why, &left)) return false;
+    std::string t = "You are banned from online play."; size_t n = 0, k = 0; while (why[n] && k <= 200) k += (why[++n] & 0xC0) != 0x80;      /* so many letters leave room for the last line, however wide they are */
+    if (*why) t += "\n\nReason: " + (why[n] ? std::string(why, n) + "..." : std::string(why));
+    const uint32_t unit = left > 86400u ? 86400u : left > 3600u ? 3600u : 60u, many = left / unit + (left % unit != 0);
+    t += left ? "\n\nTime left: " + std::to_string(many) + (unit == 86400u ? " day" : unit == 3600u ? " hour" : " minute") + (many == 1u ? "" : "s") : std::string("\n\nThis ban does not end.");
+    tm_notice(t.c_str()); return true;
+}
+/* A banned player does not stay in a room: with players who are connected already he could go on from match to match there. It is what YES on the page QUIT does (0x0044E598), also from the
+ * page RESULTS, where everybody stands after a match; the title goes back to the list of games by itself. false: neither page is up yet. */
+static bool ban_leaves(ppu_context* ctx)
+{
+    const uint32_t ui = vm_read32(0x00F52408u), g = vm_read32(0x00F52404u); if (!ui || !g) return false;
+    const uint32_t n = vm_read32(g + 0x12Cu + 0x2A10u), top = n && n < 10u ? vm_read32(g + 0x12Cu + 0x10u + 4u * n) : 0, room = vm_read32(ui + 0x3A88u);
+    if (!top || !room || (top != room && top != vm_read32(ui + 0x3B0Cu))) return false;
+    Frame f(ctx); f.call(0x0044C35Cu, room); f.call(0x005D435Cu, vm_read32(room + 0x1F8u), 0); f.call(0x005DE46Cu, room); vm_write8(room + 0x1EE6u, 1);
+    fprintf(stderr, "[online] banned: this player leaves the room\n"); fflush(stderr); return true;
+}
 void tm_online_visit() { const bool said = s_first && s_told; s_first = false; if (!said) s_visit = ms(); }
 
 void tm_bots_frame(ppu_context* ctx, uint32_t type);      /* tm_bots.cpp */
@@ -185,6 +239,11 @@ void tm_online_frame(ppu_context* ctx)
 
     /* online play does not work: say why, at each visit */
     static uint32_t was; if (type != was) { was = type; s_visit = type == 1u ? ms() : 0; s_told = false; s_first = true; }
+    static bool ban_told, ban_out; if (!np_vlan_ban(nullptr, 0, nullptr)) ban_told = ban_out = false;
+    else if (type == 1u) {      /* at each visit, and once when it happens while he is on these pages: not in a match or on the way there, that one goes on */
+        const int32_t at = (int32_t)vm_read32(0x0156CF24u); const bool page = at < 3 || (at == 3 && vm_read32(0x016084C0u) <= 2u);
+        if ((s_visit || (page && !ban_told)) && tm_ban_notice()) { ban_told = s_told = true; s_visit = 0; }
+        if (at < 3) ban_out = false; else if (page && !ban_out) ban_out = ban_leaves(ctx); }
     if (s_visit) {
         const int state = np_vlan_state(); const char* say = nullptr;
         if (state == NP_VLAN_WRONG_VERSION) say = getenv("TM_UPDATES") ? "You need the newest version of Calypso to play online.\n\nClose the game and start Calypso: it updates itself." : "You need the newest version of Calypso to play online.\n\nGet it, then start the game again.";      /* TM_UPDATES: the launcher has an address for updates (GameLauncher.cs) */

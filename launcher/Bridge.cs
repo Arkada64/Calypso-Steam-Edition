@@ -11,6 +11,7 @@ namespace Calypso;
 /// Page -> launcher:  window.chrome.webview.postMessage({id, cmd, args})
 /// Launcher -> page:  {id, ok:true, result} or {id, ok:false, error}   (the reply to that id)
 ///                    {event:'preparing', done, total} (the pictures of the mods, before a start), {event:'gameStarted', pid}, {event:'gameExited', code, pid},
+///                    (gameExited has a trouble when it was one: StartTrouble.Why), {event:'gameStep', step} (how far a start is), {event:'gameWaits', on} (it runs, but no window has come),
 ///                    {event:'bakeStarted', waiting}, {event:'bakeProgress', phase, done, total}, {event:'bakeFinished', code}
 ///                    (Evil HD making new textures after a game), {event:'closeAsked', reason:'game'|'bake'} (the window
 ///                    was asked to close, e.g. Alt+F4, while the game or the bake this launcher started runs),
@@ -41,6 +42,8 @@ namespace Calypso;
 ///   evilhd.make      {word:"go"|"pause"|"no"} -> evilHd.make: the whole pack, made in the background on a player's PC (EvilHdMaker.cs);
 ///                    {event:'evilMake', all, make} follows whenever something of it changes
 ///   evilhd.bake      -> null: makes the textures waiting in evilhd\new now (bakeStarted ... bakeFinished follow)
+///   play             {dryRun?:bool, careful?:bool} -> {started, pid, error, folder, stopped, notice, env}; play.stop; play.end (a game that shows no window goes); play.report -> {text};
+///                    play.anew (Linux: Wine's folder goes, the next start makes it)
 ///   openFolder       {which:'saves'|'logs'|'playlogs'|'root'|'mods'|'evilhd'} -> {path}   (Explorer opens it)
 ///   paint.*          the Paint Shop: Services\PaintMessages.cs
 ///   update.check     {wait: ms} -> update (as in state: Updater.Status()), asked again when the last answer is old; update.now, update.stop, update.seen -> update
@@ -83,6 +86,8 @@ public sealed partial class Bridge
         GameLauncher.Preparing += OnPreparing;
         GameLauncher.Started += OnGameStarted;
         GameLauncher.Exited += OnGameExited;
+        DiscordStatus.Start(() => settings.Discord);
+        StartTrouble.Step += OnStep; StartTrouble.Waits += OnWaits;
         GameLauncher.BakeStarted += OnBakeStarted;
         GameLauncher.BakeProgress += OnBakeProgress;
         GameLauncher.BakeFinished += OnBakeFinished;
@@ -153,6 +158,7 @@ public sealed partial class Bridge
         GameLauncher.Preparing -= OnPreparing;
         GameLauncher.Started -= OnGameStarted;
         GameLauncher.Exited -= OnGameExited;
+        StartTrouble.Step -= OnStep; StartTrouble.Waits -= OnWaits;
         GameLauncher.BakeStarted -= OnBakeStarted;
         GameLauncher.BakeProgress -= OnBakeProgress;
         GameLauncher.BakeFinished -= OnBakeFinished;
@@ -275,7 +281,12 @@ public sealed partial class Bridge
             case "settings.set": return SetSetting(args);
             case "settings.reset": return ResetSettings(args);
             case "songs.list": return SongList();
-            case "play": return Play(Bool(args, "dryRun"));
+            case "play": return Play(Bool(args, "dryRun"), Bool(args, "careful"));
+            case "play.end": return new JsonObject { ["ended"] = GameLauncher.End() };
+            case "play.report": return new JsonObject { ["text"] = StartTrouble.Report() };
+#if LINUX
+            case "play.anew": if (GameLauncher.IsRunning) throw new BridgeException("Twisted Metal is already running. Close it first."); Wine.Forget(); return null;
+#endif
             case "input.set": return SetInput(args);
             case "input.keys": return SetKeys(args);
             case "input.reset": InputConfig.ResetController(); return Input();
@@ -575,13 +586,13 @@ public sealed partial class Bridge
     }
 
     // ---------------- play ----------------
-    JsonNode Play(bool dryRun)
+    JsonNode Play(bool dryRun, bool careful)
     {
         if (!dryRun && !allowPlay) throw new BridgeException("Play is turned off in this run (--shot or CALYPSO_NO_PLAY=1).");
         if (!dryRun && Updater.Placing) throw new BridgeException("One moment: Calypso is being updated.");
         settings.Reload();
         var stop = playStop = new CancellationTokenSource();
-        var r = GameLauncher.Launch(settings, dryRun, stop.Token);   // (refuses by itself while a game or an Evil HD bake runs)
+        var r = GameLauncher.Launch(settings, dryRun, stop.Token, careful);   // (refuses by itself while a game or an Evil HD bake runs)
         Log.Write((dryRun ? "play (dry run): " : "play: ") + (r.Started ? "started, pid " + r.Pid : "not started") + (r.Error != null ? " - " + r.Error : ""));
         var env = new JsonObject();
         if (r.Env != null)
@@ -605,10 +616,12 @@ public sealed partial class Bridge
     void OnGameExited(int code)
     {
         settings.Reload();                              // the page asks for the state after gameExited
-        Event(new JsonObject { ["event"] = "gameExited", ["code"] = code, ["pid"] = lastPid });
+        Event(new JsonObject { ["event"] = "gameExited", ["code"] = code, ["pid"] = lastPid, ["trouble"] = StartTrouble.Last?.DeepClone() });
         Updater.GameEnded(code); _ = Updater.Check(TimeSpan.FromMinutes(1));      // the server may have refused him just now: too old
         host.RestoreIfMinimized();
     }
+    void OnStep(string step) => Event(new JsonObject { ["event"] = "gameStep", ["step"] = step });
+    void OnWaits(bool on) => Event(new JsonObject { ["event"] = "gameWaits", ["on"] = on });
     void OnBakeStarted(int waiting) => Event(new JsonObject { ["event"] = "bakeStarted", ["waiting"] = waiting });
     void OnBakeProgress(GameLauncher.BakeInfo b) =>
         Event(new JsonObject { ["event"] = "bakeProgress", ["phase"] = b.Phase, ["done"] = b.Done, ["total"] = b.Total });

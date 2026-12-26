@@ -11,6 +11,7 @@ constexpr uint32_t TM_DESIGN_TEXT_ONLINE = 0x00EEF200u;      /* ..EEF5FF memory 
 constexpr uint32_t TM_DESIGN_TEXT_MENU = 0x00EEF600u;        /* ..EEFBFF texts and rows of tm_designs_menu.cpp */
 
 /* Ready coats: eight mixtures of colour shift, eight of pearl, for every car whose two paint files are here. Nobody has to open the launcher's Paint Shop for them. */
+constexpr unsigned TM_DESIGN_CARS = 128u;      /* 900 + row, row 0..127 (tm_newcars.h) */
 constexpr int TM_COATS = 990000000;      /* + 100 * (car - 900) + which one; the launcher knows the number, too (PaintStore.cs) */
 
 struct TmDesign { int number; uint32_t car; char name[25]; uint8_t k1[3], skin, k2[3], wheel[3], look[16]; std::string colour, finish, cdz; };      /* k1, skin, k2, wheel: the factory look beneath it; look: bytes 8 to 23 of the .cdz; the three files with their whole paths */

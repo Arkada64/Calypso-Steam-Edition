@@ -86,10 +86,10 @@ Evil HD, if you want it: 11 GB more while it is made, 9 GB in the end.
 <tr><td align="center"><img src="art/step-5.webp" width="52" alt="5"></td>
 <td><b>Press SET UP THE GAME.</b> Calypso reads your disc, gets the official update from Sony (165 MB) and builds the game.<br><sub>10 to 30 minutes on a fast PC, longer on a Steam Deck: plug it in.</sub></td></tr>
 <tr><td align="center"><img src="art/step-6.webp" width="52" alt="6"></td>
-<td><b>Press PLAY</b> again when it says <i>Ready to play</i>.<br><sub>For Gaming Mode add the file to Steam in Desktop Mode (Games, Add a Non-Steam Game). Do not choose a compatibility tool.</sub></td></tr>
+<td><b>Press PLAY</b> again when it says <i>Ready to play</i>.<br><sub>For Gaming Mode add the file to Steam in Desktop Mode (Games, Add a Non-Steam Game). The setup and the game start from there, too. Do not choose a compatibility tool.</sub></td></tr>
 </table>
 
-This is the first version for Linux. We could only try it without a real graphics card, so we do not know yet how it runs on yours. [Tell us](https://github.com/TheEvilMF/Calypso/issues), please, also when it works. It does not start? [What to do, and everything else about Linux](docs/LINUX.md).
+The Linux version is still young. We could only try it without a real graphics card, so we do not know yet how it runs on yours. [Tell us](https://github.com/TheEvilMF/Calypso/issues), please, also when it works. It does not start? [What to do, and everything else about Linux](docs/LINUX.md).
 
 <p align="center"><img src="art/line-burning.webp" width="100%" alt=""></p>
 
@@ -114,12 +114,12 @@ This is the first version for Linux. We could only try it without a real graphic
 <tr><td><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> <kbd>4</kbd></td><td>freeze, shield, rear fire, mine</td></tr>
 </table>
 
-**Online.** Choose Multi-player in the game's menu. There is nothing to open or set on your router. Windows and Linux players share one list of games. Everybody needs the newest Calypso; when there is one, it tells you on its first page, and **UPDATE NOW** does the rest. Bots can fill the empty places. A match runs on the connection of the player who opened it, and the bars in the list show how good that is. Your name for the others is in SETTINGS, Online.
+**Online.** Choose Multi-player in the game's menu. There is nothing to open or set on your router. Windows and Linux players share one list of games. Everybody needs the newest Calypso; when there is one, it tells you on its first page, and **UPDATE NOW** does the rest. Bots can fill the empty places. A match runs on the connection of the player who opened it, and the bars in the list show how good that is. Your name for the others is in SETTINGS, Online. The online server also gets a few scrambled numbers made from your PC, only to keep banned players out; they cannot be turned back into anything about you. Of a banned player it keeps the internet address, too.
 
 <a name="inside"></a>
 <p align="center"><img src="art/sign-inside.webp" width="100%" alt="What is in it"></p>
 
-<p align="center"><i>Four new cars. None of them has a warranty. Neither do you.</i></p>
+<p align="center"><i>Six new cars. None of them has a warranty. Neither do you.</i></p>
 
 <table>
 <tr><td width="166"><img src="art/car-crazy8.webp" width="140" alt="Crazy 8"></td>
@@ -130,13 +130,17 @@ This is the first version for Linux. We could only try it without a real graphic
 <td><b>Tornado Spin:</b> up on her nose, round and round, and everybody near her goes flying.<br><b>Tornado Cyclone:</b> a storm of its own, sent ahead of her.</td></tr>
 <tr><td><img src="art/car-dragula.webp" width="140" alt="Dragula"></td>
 <td><b>Soul Dragger:</b> a horned skull that catches a car, drags it in and blows it up.<br><b>Hell Turbine:</b> fire out of the back. Whoever he rams with it burns.</td></tr>
+<tr><td><img src="art/car-mrslam.webp" width="140" alt="Mr. Slam"></td>
+<td><b>Grand Slam:</b> scoops a car up in his bucket, slams it down three times and hurls it away.<br><b>Road Breaker:</b> bucket into the road, and a wave of broken road runs at the enemy.</td></tr>
+<tr><td><img src="art/car-minion.webp" width="140" alt="Minion"></td>
+<td><b>Four Horsemen:</b> four burning riders shoot out of his barrels, one after the other.<br><b>Mark of the Beast:</b> a burning star under the enemy, then a pillar of hellfire.</td></tr>
 </table>
 
 **The whole game**
 
 - Story, challenges, split screen and online, with the official update 1.06
 - Story for two players on one screen, too
-- Bots drive the four new cars as well, and the announcer calls them out when you destroy them
+- Bots drive the six new cars as well, and the announcer calls them out when you destroy them
 
 **Paint shop**
 
@@ -150,6 +154,7 @@ This is the first version for Linux. We could only try it without a real graphic
 - Nothing to open in your router. A list of games with bars for the connection, and quick join
 - Up to 14 bots in three strengths. They make room when real players come
 - Join a match that already runs. When the host leaves, it goes on
+- Discord shows your friends that you are playing, and on which map. The launcher has a switch for it
 - Play again with the same people, and choose the balance of the cars: as on the disc, or the last official one
 
 **Picture**
