@@ -171,7 +171,7 @@ void func_00479CD8(ppu_context* ctx)
     if (s) { Frame f(ctx); f.call(0x005DE72Cu, page, put(f.local(0xA0), "info"), put16(f.local(0), s)); }
 }
 
-/* A button on the page: no try at a host nobody can reach. */
+/* A button on the page: no try at a host nobody can reach, and a locked room needs its password (TM_ROOM_PASSWORD). */
 void func_0047CFE4_lifted(ppu_context* ctx);
 void func_0047CFE4(ppu_context* ctx)
 {
@@ -179,7 +179,11 @@ void func_0047CFE4(ppu_context* ctx)
     if (ours() && tabs && !vm_read8(tabs + 0x4Au) && !vm_read8(page + BUSY) && count()) {
         np_vlan_quality_t q; if (tm_ban_notice()) return;
         const uint32_t g = game(page, cursor(page)); if (!g) return;      /* an empty line: the title would read what lies in front of its list */
-        if (picture(g, q) == NO_WAY) { tm_notice("This host cannot be reached from your connection.\n\nPick another game."); return; } }
+        if (picture(g, q) == NO_WAY) { tm_notice("This host cannot be reached from your connection.\n\nPick another game."); return; }
+        if (vm_read32(g + 0x54u)) {      /* the host locked his room: the same password must be set here */
+            const char* pass = getenv("TM_ROOM_PASSWORD"); char want[32]; memset(want, 0, sizeof want);
+            for (uint32_t i = 0; i < 31u && vm_read8(g + 0x1ACu + i); i++) want[i] = (char)vm_read8(g + 0x1ACu + i);
+            if (!pass || !*pass || strcmp(pass, want)) { tm_notice(!pass || !*pass ? "This game has a password.\n\nType its room password on Calypso\u2019s Online page, then try again." : "This game has another password.\n\nChange the room password on Calypso\u2019s Online page."); return; } } }
     func_0047CFE4_lifted(ctx);
     if (!ours() || vm_read32(page + STEP) != 1u) return;
     drain(ctx); const uint32_t box = vm_read32(page + JOIN_BOX), words = box ? vm_read32(box + 0xB8u) : 0;      /* it joins: the word BACK under the box, as the title does it for boxes that can be left (0x004C701C) */
@@ -239,13 +243,17 @@ void func_002AEDF0(ppu_context* ctx)
     func_002AEDF0_lifted(ctx);
 }
 
-/* What this PC says about its own room. The title counts computer drivers as players (a room full of them cannot be joined then), and sends a password nobody on the page is asked for. */
+/* What this PC says about its own room. The title counts computer drivers as players (a room full of them cannot be joined then). It sends a password nobody on the page is asked for: the old port zeroed R_LOCKED and R_WORD. Now TM_ROOM_PASSWORD (Calypso Online page) sets R_WORD and R_LOCKED (restored passworded rooms). */
 void func_002AF1A4_lifted(ppu_context* ctx);
 void func_002AF1A4(ppu_context* ctx)
 {
     func_002AF1A4_lifted(ctx); drain(ctx); if (!ours()) return;
     uint32_t n = 0; const uint32_t most = vm_read8(ROOM + R_MAX); for (uint32_t i = 0; i + 1u < most && i < 16u; i++) n += (int8_t)vm_read8(OWNER + i) >= 0;      /* the last place is the truck's */
-    vm_write8(ROOM + R_PLAYERS, (uint8_t)std::max(n, 1u)); vm_write8(ROOM + R_LOCKED, 0); for (uint32_t i = 0; i < 0x20u; i++) vm_write8(ROOM + R_WORD + i, 0);
+    vm_write8(ROOM + R_PLAYERS, (uint8_t)std::max(n, 1u));
+    uint32_t i = 0; const char* pass = getenv("TM_ROOM_PASSWORD");      /* printable ASCII only, at most 31 letters, else no lock */
+    if (pass) for (; pass[i] && i < 31u; i++) { const unsigned char c = (unsigned char)pass[i]; if (c < 0x20u || c > 0x7Eu) break; vm_write8(ROOM + R_WORD + i, c); }
+    for (uint32_t k = i; k < 0x20u; k++) vm_write8(ROOM + R_WORD + k, 0);
+    vm_write8(ROOM + R_LOCKED, i ? 1 : 0);
 }
 
 /* ---- QUICK ONLINE ACTION in the main menu: a row for those who are signed in to Sony's network, locked for everybody since that is gone. ----

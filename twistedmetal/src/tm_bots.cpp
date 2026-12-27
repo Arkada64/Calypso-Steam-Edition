@@ -13,6 +13,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <cmath>
 #include "ppu_recomp.h"
 #include "tm_guest.h"
 #include "tm_newcars.h"
@@ -376,22 +377,223 @@ void func_002C93E4(ppu_context* ctx)      /* how many people of a side (r4) are 
     drain(ctx); uint32_t n = 0; for (uint32_t i = 0; i < 15; i++) { const uint32_t s = vm_read32(PLAYERS + i * P_SIZE + P_STATE), d = driver(i); n += (d & 7u) == 2u && (s == 12u || s == 13u) && side_of(i) == side; }
     ctx->gpr[3] = (uint32_t)ctx->gpr[3] + n;
 }
-/* Whom a computer driver hunts. The title's choice (0x513EF0, 0x5147F4) are the people, all of them, whatever their side: his own mates had him behind them. In teams he takes the nearest of the others instead, a person or a bot, and stays with him. */
+/* Whom a computer driver hunts: the nearest active car that is not his mate - person or bot - in every kind of match.
+ * How he drives: the title's brain still picks the road, weapons and health, but here he steers hard at his prey, uses the
+ * handbrake turn, the gas and the turbo himself, and runs when his health is low. None of that is tied to difficulty. */
 static uint32_t car_at(uint32_t i) { const uint32_t v = i < 16u ? vm_read32(0x012BB0F0u + 4 * i) : 0; return v && vm_read32(v + 0x8Cu) == 4u && vm_read32(v + 0x4CE0u) >> 30 & 1u && vm_read32(v + 8u) ? v : 0; }      /* as the title asks: it is there and whole */
-static float at(uint32_t car, uint32_t k) { const uint32_t w = vm_read32(vm_read32(car + 8u) + 0x40u + 4 * k); float f; memcpy(&f, &w, 4); return f; }
+struct BotV3 { float x, y, z; };
+static BotV3 bot_vec(uint32_t a) { float f[3]; for (int i = 0; i < 3; i++) { const uint32_t w = vm_read32(a + 4u * (uint32_t)i); memcpy(&f[i], &w, 4); } return { f[0], f[1], f[2] }; }
+static BotV3 bot_place(uint32_t car) { return bot_vec(vm_read32(car + 8u) + 0x40u); }
+static BotV3 bot_front(uint32_t car) { return bot_vec(vm_read32(car + 8u) + 0x20u); }
+static BotV3 bot_side(uint32_t car) { return bot_vec(vm_read32(car + 8u) + 0x10u); }
+static float bot_getf(uint32_t a) { const uint32_t w = vm_read32(a); float f; memcpy(&f, &w, 4); return f; }
+static void bot_putf(uint32_t a, float f) { uint32_t w; memcpy(&w, &f, 4); vm_write32(a, w); }
+static bool bot_foe(uint32_t me, uint32_t i, bool team, uint32_t side)
+{
+    if (i >= 15u || i == me || driver(i) & 4u) return false;
+    if (team && side_of(i) == side) return false;
+    return car_at(i) != 0;
+}
+static uint32_t bot_nearest_foe(uint32_t me, uint32_t car, uint32_t skip = 255u)
+{
+    const uint32_t side = me < 15u ? side_of(me) : 2u; const bool team = side < 2u; const BotV3 p = bot_place(car);
+    uint32_t best = 255u; float bd = 0;
+    for (uint32_t i = 0; i < 15; i++) if (i != skip && bot_foe(me, i, team, side)) {
+        const BotV3 q = bot_place(car_at(i)); const float dx = q.x - p.x, dy = q.y - p.y, d = dx * dx + dy * dy;
+        if (best == 255u || d < bd) best = i, bd = d;
+    }
+    return best;
+}
+enum BotState : uint8_t { BOT_APPROACH = 0, BOT_PASS, BOT_BREAK, BOT_UNSTICK };
+struct BotDrive {
+    bool init;
+    uint32_t car;
+    std::chrono::steady_clock::time_point last;
+    uint8_t state;
+    float phase, weave, orbit, stuck, side, reverseT;
+    float lastX, lastY, wall, look;      /* last place, wall-slide timer, look-ahead probe */
+    bool pos;
+};
+static BotDrive s_drive[16];
+static std::chrono::steady_clock::time_point s_foe_until[16];
+
+static uint32_t bot_choose_foe(uint32_t ai, uint32_t me, uint32_t car)
+{
+    const uint32_t side = me < 15u ? side_of(me) : 2u; const bool team = side < 2u; const BotV3 p = bot_place(car);
+    uint32_t best = 255u; float bd = 0;
+    for (uint32_t i = 0; i < 15; i++) if (bot_foe(me, i, team, side)) {
+        const BotV3 q = bot_place(car_at(i)); const float dx = q.x - p.x, dy = q.y - p.y, d = dx * dx + dy * dy;
+        if (best == 255u || d < bd) best = i, bd = d;
+    }
+    if (best == 255u) return 255u;
+    const auto now = std::chrono::steady_clock::now();
+    const uint8_t cur = vm_read8(ai + 0x7EA4u);
+    if (cur < 15u && cur != best && bot_foe(me, cur, team, side)) {
+        if (s_drive[me].state != BOT_APPROACH) return cur;      /* finish the pass or break first */
+        const BotV3 q = bot_place(car_at(cur)); const float dx = q.x - p.x, dy = q.y - p.y, dcur = dx * dx + dy * dy;
+        if (dcur <= bd * 1.8f && now < s_foe_until[me]) return cur;
+        if (dcur <= bd * 1.2f) { s_foe_until[me] = now + std::chrono::milliseconds(1500); return cur; }
+    }
+    if (best != cur) s_foe_until[me] = now + std::chrono::milliseconds(2200);
+    return best;
+}
+static void bot_drive(uint32_t ai, uint32_t car, uint32_t me)
+{
+    constexpr uint32_t CTRL = 0x4CDCu, BODY = 0x5A48u, PREY = 0x7EA4u, V_KIND = 0x94u, V_LIFE = 0x4CE0u, V_PLACE = 0x4F54u, V_TANK = 0x4D70u;
+    if (me >= 15u || car_at(me) != car) return;
+    const uint32_t ctrl = vm_read32(car + CTRL); if (!ctrl || vm_read8(car + V_KIND) != 1u) return;      /* only ground cars */
+    bot_putf(car + V_TANK, 1.0f);      /* unlimited turbo: keep the tank full */
+    const uint32_t node = vm_read32(car + 8u), body = vm_read32(car + BODY); if (!node || !body) return;
+    if (vm_read32(car + V_LIFE) >> 28 & 1u) return;      /* shocked: leave the controls alone */
+    const int mode = (int)vm_read32(ai + 0x7B60u); if (mode == 0x12) return;
+    const float gas0 = bot_getf(ctrl + 0x5Cu);
+    const float h = bot_getf(car + 0x28u), hmax = bot_getf(car + 0x10u); if (h <= 0 || hmax <= 0) return;
+    const auto now = std::chrono::steady_clock::now();
+    BotDrive& st = s_drive[me]; float dt = 0.016f;
+    if (st.init && st.car == car) { dt = std::chrono::duration<float>(now - st.last).count(); if (!(dt > 0.f) || dt > 0.15f) dt = 0.016f; }
+    else { st = BotDrive{}; st.init = true; st.car = car; st.state = BOT_APPROACH; st.side = (me & 1u) ? 1.f : -1.f; st.weave = (float)me * 1.37f; }
+    st.last = now;
+
+    const BotV3 pos = bot_place(car), front = bot_front(car), side = bot_side(car), vel = bot_vec(body + 0x1B0u);
+    const float speed = std::sqrt(vel.x * vel.x + vel.y * vel.y);
+    const float moved = st.pos ? std::sqrt((pos.x - st.lastX) * (pos.x - st.lastX) + (pos.y - st.lastY) * (pos.y - st.lastY)) : 0.f;
+    if ((speed < 2.5f || moved < speed * dt * 0.20f) && gas0 > 0.1f) st.wall += dt; else st.wall = std::max(0.f, st.wall - dt * 1.5f);
+    st.lastX = pos.x; st.lastY = pos.y; st.pos = true;
+    const bool low = h < hmax * 0.35f, desperate = h < hmax * 0.16f;
+    BotV3 to{ 0, 0, 0 }; bool have = false; float dist = 0; bool flee = false, chased = false;
+    if (low) {
+        uint32_t threat = bot_nearest_foe(me, car); if (threat == 255u) threat = vm_read8(ai + PREY) < 15u ? vm_read8(ai + PREY) : 255u;
+        if (threat < 15u) {
+            const BotV3 tp = bot_place(car_at(threat)); const float ax = pos.x - tp.x, ay = pos.y - tp.y, l = std::sqrt(ax * ax + ay * ay);
+            if (l > 1e-3f) {
+                const float awayAhead = (ax * front.x + ay * front.y) / l;
+                chased = l < 62.f && awayAhead > 0.15f;      /* he is behind us: fight back */
+                if (desperate || !chased) { to = { ax / l, ay / l, 0 }; have = true; flee = true; dist = l; }
+            }
+        }
+    }
+    if (!have) {
+        const uint8_t pp = vm_read8(ai + PREY); const uint32_t pc = pp < 15u ? car_at(pp) : 0;
+        if (pc && pc != car) { const BotV3 tp = bot_place(pc); const float dx = tp.x - pos.x, dy = tp.y - pos.y, l = std::sqrt(dx * dx + dy * dy); if (l > 1e-3f) { to = { dx / l, dy / l, 0 }; have = true; dist = l; } }
+    }
+    if (!have) return;
+    const float ahead = to.x * front.x + to.y * front.y;
+    const float lat = to.x * side.x + to.y * side.y;
+    const float steer0 = bot_getf(ctrl + 0xC0u);
+
+    /* Health truck: the title steers to it. Keep bots slow there so it is a risky trip, not a free top-up. */
+    if (mode == 2) {
+        float g = std::clamp(gas0, -0.4f, 0.50f);
+        if (speed > 13.f) { g = 0.f; bot_putf(ctrl + 0x68u, 0.6f); } else bot_putf(ctrl + 0x68u, 0.f);
+        bot_putf(ctrl + 0x60u, 0.f);
+        bot_putf(ctrl + 0x5Cu, g);
+        return;
+    }
+    /* Far away: let the title follow its road, but keep the throttle up and hold turbo. */
+    if (!flee && dist > 120.0f) {
+        if (gas0 < -0.05f) { bot_putf(ctrl + 0x60u, 0.0f); return; }
+        bot_putf(ctrl + 0x68u, 0.0f);
+        bot_putf(ctrl + 0x5Cu, gas0 < 0.90f ? 0.90f : gas0);
+        bot_putf(ctrl + 0x60u, (speed > 2.0f) ? 1.0f : 0.0f);
+        st.state = BOT_APPROACH; st.phase = 0.f; st.orbit = 0.f; st.stuck = 0.f;
+        return;
+    }
+
+    static int said;
+    const auto go = [&](uint8_t ns, const char* why) {
+        if (st.state == ns) return;
+        st.state = ns; st.phase = 0.f;
+        if (said++ < 160) { fprintf(stderr, "[bots] place %u %s (dist %.0f, speed %.0f, ahead %.2f)\n", me, why, dist, speed, ahead); fflush(stderr); }
+    };
+    if (st.state != BOT_APPROACH) st.phase += dt;
+    if (st.state == BOT_UNSTICK) {
+        if (st.phase >= st.reverseT || (dist > 42.f && ahead > 0.25f)) { st.stuck = 0.f; st.orbit = 0.f; go(BOT_BREAK, "breaks away after reversing"); }
+    } else if (st.state == BOT_PASS) {
+        if (st.phase > 0.85f || (dist > 45.f && ahead < 0.15f)) { st.orbit = 0.f; go(BOT_BREAK, "breaks off after passing"); }
+    } else if (st.state == BOT_BREAK) {
+        if (st.phase > 1.15f) { st.orbit = 0.f; st.stuck = 0.f; st.side = -st.side; st.weave += 1.9f; go(BOT_APPROACH, "turns back into the fight"); }
+    } else {
+        if (dist < 36.f && ahead > 0.30f && speed < 10.f) st.stuck += dt; else st.stuck = std::max(0.f, st.stuck - dt * 1.2f);
+        if (dist < 44.f && ahead < 0.42f) st.orbit += dt; else st.orbit = std::max(0.f, st.orbit - dt * 1.8f);
+        const float away = lat >= 0.f ? -1.f : 1.f;
+        const bool wall = st.wall > 0.36f;
+        if (st.stuck > 0.30f || wall) {
+            st.side = std::fabs(lat) > 0.05f ? away : ((me & 1u) ? 1.f : -1.f);
+            st.reverseT = wall ? 0.70f : 0.55f; st.stuck = 0.f; st.orbit = 0.f; st.wall = 0.f;
+            go(BOT_UNSTICK, wall ? "reverses away from a wall" : "reverses out of a head-on push");
+        } else if (st.orbit > 0.50f) {
+            st.side = std::fabs(lat) > 0.05f ? away : ((me & 1u) ? 1.f : -1.f);
+            st.orbit = 0.f; go(BOT_BREAK, "breaks an orbit");
+        } else if (dist < 28.f && ahead > 0.55f && speed > 8.f && !chased) {
+            st.side = std::fabs(lat) > 0.05f ? away : ((me & 1u) ? 1.f : -1.f);
+            go(BOT_PASS, "passes by");
+        }
+    }
+
+    float steer = 0.f, gas = 1.f, turbo = 1.f, brake = 0.f; bool sharp = false;
+    if (st.state == BOT_UNSTICK) {
+        gas = -1.f; turbo = 0.f; steer = -st.side;      /* backing: wheels opposite to swing the nose away */
+        sharp = std::fabs(steer) > 0.8f;
+    } else if (st.state == BOT_PASS) {
+        steer = st.side * (0.35f + 0.45f * std::min(1.f, 44.f / std::max(dist, 1.f)));
+        if (std::fabs(steer) < 0.30f) steer = st.side * 0.45f;
+    } else if (st.state == BOT_BREAK) {
+        steer = st.side * (dist > 70.f && ahead < 0.f ? 0.22f : 0.55f);
+    } else {
+        st.weave += dt * (flee ? 3.0f : (2.4f + 0.4f * std::sin(st.weave * 0.7f + (float)me)));
+        const float w = std::sin(st.weave) * (flee ? 0.25f : (dist > 120.f ? 0.30f : 0.45f));
+        const float aimX = to.x + side.x * w, aimY = to.y + side.y * w;
+        const float aimLen = std::sqrt(aimX * aimX + aimY * aimY);
+        const float aimLat = aimLen > 1e-3f ? (aimX * side.x + aimY * side.y) / aimLen : lat;
+        const float aimAhead = aimLen > 1e-3f ? (aimX * front.x + aimY * front.y) / aimLen : ahead;
+        if (ahead < 0.2f) steer = lat * 3.4f;
+        else steer = aimLat * 3.0f;
+        steer = std::max(-1.f, std::min(1.f, steer));
+        /* Look where we are going: blend with the title's road steering (it knows the map and walls). Close to the prey our own line wins. */
+        if (!flee && std::fabs(steer0) > 0.10f) {
+            const float follow = dist < 55.f ? 0.f : dist < 110.f ? 0.55f : 0.75f;
+            const float w = std::min(0.85f, std::max(0.25f, follow + (std::fabs(steer0) > 0.80f ? 0.25f : 0.f)));
+            steer = std::clamp(steer * (1.f - w) + steer0 * w, -1.f, 1.f);
+        }
+        sharp = std::fabs(steer) > 0.80f || aimAhead < 0.18f;
+        const bool ram = !flee && !chased && dist < 62.f && ahead > 0.55f && std::fabs(lat) < 0.40f;
+        if (ram) {      /* turbo ram: straighten up and boost into the enemy */
+            steer = std::clamp(lat * 2.2f, -0.6f, 0.6f);
+            turbo = 1.f; gas = 1.f; brake = 0.f; sharp = false;
+        } else if (!flee && dist < 22.f && ahead > 0.80f && std::fabs(lat) < 0.25f) { steer = st.side * 0.85f; sharp = true; }
+        if (flee) { if (std::fabs(steer) > 0.8f) sharp = true; }
+    }
+    bot_putf(ctrl + 0x5Cu, gas);
+    bot_putf(ctrl + 0x68u, brake);
+    bot_putf(ctrl + 0x60u, turbo);
+    bot_putf(ctrl + 0xC0u, steer);
+    uint32_t cc = vm_read32(ctrl + 0xCCu);
+    if (sharp) cc |= 0x80000000u; else cc &= ~0x80000000u;
+    vm_write32(ctrl + 0xCCu, cc);
+}
 void func_005129C0_lifted(ppu_context* ctx);
 void func_005129C0(ppu_context* ctx)      /* a computer driver thinks, once a frame */
 {
-    constexpr uint32_t PREY = 0x7EA4u /* a place; 255 nobody */, V_PLACE = 0x4F54u; static uint8_t foe[16];
-    const uint32_t ai = (uint32_t)ctx->gpr[3], car = with_sides() ? vm_read32(ai) : 0, me = car ? vm_read8(car + V_PLACE) : 16u;
-    if (me < 15u && side_of(me) < 2u && vm_read32(car + 8u)) {
-        const uint32_t side = side_of(me), t = vm_read8(ai + PREY); const auto good = [&](uint32_t i) { return i < 15u && i != me && side_of(i) == (side ^ 1u) && !(driver(i) & 4u) && car_at(i); };
-        if (t < 15u && side_of(t) == side) {
-            uint32_t f = foe[me]; if (!good(f)) { f = 255; float best = 0; for (uint32_t i = 0; i < 15; i++) if (good(i)) {
-                float d = 0; for (uint32_t k = 0; k < 3; k++) { const float x = at(car_at(i), k) - at(vm_read32(ai), k); d += x * x; } if (f == 255u || d < best) f = i, best = d; }
-                foe[me] = (uint8_t)f; static int said; if (said++ < 40) { fprintf(stderr, "[bots] place %u, side %u: not after his mate %u but after %d\n", me, side + 1, t, f == 255u ? -1 : (int)f); fflush(stderr); } }
-            vm_write8(ai + PREY, (uint8_t)f); } }
+    constexpr uint32_t PREY = 0x7EA4u, V_PLACE = 0x4F54u;
+    const uint32_t ai = (uint32_t)ctx->gpr[3], car = vm_read32(ai);
+    const uint8_t me = car ? vm_read8(car + V_PLACE) : 16u;
+    const bool ours = in_room() && vm_read8(MODE) != 7u;
+    uint32_t foe = 255u; bool chose = false;
+    if (ours && car && me < 15u) {
+        foe = bot_choose_foe(ai, me, car); chose = true;
+        vm_write8(ai + PREY, (uint8_t)foe);
+        /* Fights: raise the driver's skill while a foe is near. It decides aim and weapon choice, so bots shoot more. */
+        const float near = foe < 15u ? [&] { const BotV3 a = bot_place(car), b = bot_place(car_at(foe)); const float dx = a.x - b.x, dy = a.y - b.y; return dx * dx + dy * dy; }() : 1e12f;
+        if (near < 120.f * 120.f) { const float sk = bot_getf(ai + 0x7E04u); if (sk < 0.80f) bot_putf(ai + 0x7E04u, 0.80f); }
+    }
     func_005129C0_lifted(ctx);
+    if (!ours || !car || me >= 15u) return;
+    if (chose) {
+        vm_write8(ai + PREY, (uint8_t)foe);
+        static uint8_t was[16]; static int said;
+        if (was[me] != (uint8_t)foe) { was[me] = (uint8_t)foe; if (said++ < 60) { fprintf(stderr, "[bots] place %u hunts place %d (was %u)\n", me, foe < 15u ? (int)foe : -1, (unsigned)foe); fflush(stderr); } }
+    }
+    bot_drive(ai, car, me);
 }
 void func_002C40F0_lifted(ppu_context* ctx);
 void func_002C40F0(ppu_context* ctx)      /* is the match over? Once a frame on every PC, the host decides */

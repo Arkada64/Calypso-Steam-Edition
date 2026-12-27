@@ -14,7 +14,7 @@ namespace Calypso;
 /// </summary>
 public static class Mods
 {
-    /// <summary>One mod. While one is on there is no online play.</summary>
+    /// <summary>One mod. Online play needs everybody in the room to have the same mods.</summary>
     public sealed record Mod(string Id, string Name, string Author, string Version, string Text, int Files, int Textures, bool Balance, bool On, string? Picture);
 
     const long MaxUnpacked = 20L << 30; const int MaxEntries = 100_000;

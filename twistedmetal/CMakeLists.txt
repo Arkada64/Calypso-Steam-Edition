@@ -76,6 +76,12 @@ function(tm_configure_target tgt recomp_dir)
             ${LIB_INC_DIRS}
         )
         target_link_libraries(${tgt} PRIVATE "${PS3RECOMP_RUNTIME_LIB}")
+        set(TM_STEAM_LIB "${PS3RECOMP_DIR}/../sdk/redistributable_bin/win64/steam_api64.lib")
+        if(EXISTS "${TM_STEAM_LIB}")
+            target_link_libraries(${tgt} PRIVATE "${TM_STEAM_LIB}")   # np_steam_sdk.cpp in the runtime imports the Steam API
+            add_custom_command(TARGET ${tgt} POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                "${PS3RECOMP_DIR}/../sdk/redistributable_bin/win64/steam_api64.dll" "$<TARGET_FILE_DIR:${tgt}>" VERBATIM)
+        endif()
         target_link_libraries(${tgt} PRIVATE
             ws2_32 bcrypt xinput ole32 d3d12 dxgi dxguid d3dcompiler
             mfplat mfuuid delayimp)   # Media Foundation H.264 decoder (system component)

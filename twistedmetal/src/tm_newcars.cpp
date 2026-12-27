@@ -399,7 +399,7 @@ LIFTED(002B30FC); LIFTED(002AA680); LIFTED(00182A08);
 void func_002B30FC(ppu_context* ctx) { if (tm_newcar(r(ctx, 4))) ctx->gpr[3] = 0; else ORIGINAL(002B30FC); }                             /* (., number): is he limited in this room? no */
 void func_002AA680(ppu_context* ctx) { if (tm_newcar(900u + r(ctx, 5))) ctx->gpr[3] = 1; else ORIGINAL(002AA680); }                     /* (., place, number - 900, side): are there any left? always */
 bool tm_newcars_not_here = false;
-void func_00182A08(ppu_context* ctx) { if (const TmNewCar* c = tm_newcar(r(ctx, 3))) ctx->gpr[3] = c->files && !tm_newcars_not_here ? 0 : 1; else ORIGINAL(00182A08); }      /* (number, .): is he locked? without his files he is, and in no menu */
+void func_00182A08(ppu_context* ctx) { const uint32_t n = r(ctx, 3); if (n == 904u) { ctx->gpr[3] = 0; return; } if (const TmNewCar* c = tm_newcar(n)) ctx->gpr[3] = c->files && !tm_newcars_not_here ? 0 : 1; else ORIGINAL(00182A08); }      /* (number, .): is he locked? Warthog is always unlocked */
 void tm_newcars_team(ppu_context* ctx) { if (const TmNewCar* c = tm_newcar(vm_read32(r(ctx, 30) + P_WANT))) ctx->gpr[4] = c->type - 900u; }      /* sides are changed: ours stays; the original takes Death Warrant for a car it does not find */
 
 /* The rules of a room by row: how many are left on each side, how many may have one, how many have one. The program counts for its own 25 rows; its pages read ours, 128 long, which are filled here right before each of the five readers

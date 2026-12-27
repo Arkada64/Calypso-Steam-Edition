@@ -4,8 +4,8 @@
  *   files\<path under USRDIR>            in place of the game's file: files\cars\axel\axl_prot.rtt, a whole levels\*.psarc ...
  *   textures\<hash>_<w>x<h>.dds          in place of a texture, named as in the Evil HD pack (evilhd\pack), any size
  *   balance.csv                          name,value: the game's tuning variables (mods\balance_names.csv lists them all)
- * The game's own files are never written to. Mods are for playing offline: while one is on there is no online play, whatever it
- * holds (np_vlan_keep_off). A texture can be a cheat too: walls to see through.
+ * The game's own files are never written to. Mods work online too, but everybody in a room needs the same mods: a texture can
+ * change what a player sees (walls to see through).
  */
 #include <algorithm>
 #include <cctype>
@@ -27,7 +27,6 @@ extern "C" {
 extern void (*ppu_fs_path_hook)(const char* guest, char* host, size_t cap);
 extern const char* ppu_vfs_root;
 unsigned rsx_live_draw_add_textures(const char* dir);
-void np_vlan_keep_off(void);
 }
 
 namespace {
@@ -90,7 +89,7 @@ void tm_mods_install(void)      /* after the others who look at paths: they get 
 {
     std::vector<std::wstring> dirs; const wchar_t* e = _wgetenv(L"TM_MODS");
     for (const wchar_t* p = e ? e : L""; *p;) { const wchar_t* q = wcschr(p, L'|'); const std::wstring d(p, q ? (size_t)(q - p) : wcslen(p)); if (!d.empty()) dirs.push_back(d); p = q ? q + 1 : p + wcslen(p); }
-    std::string sum; bool any = false;
+    std::string sum;
     for (const std::wstring& d : dirs) {
         std::error_code ec; const fs::path root = d; const std::string name = text_of(d, CP_UTF8); size_t files = 0, odd = 0; unsigned tex = 0;
         if (!fs::is_directory(root, ec)) { fprintf(stderr, "[mods] %s: not there\n", name.c_str()); continue; }
@@ -107,11 +106,9 @@ void tm_mods_install(void)      /* after the others who look at paths: they get 
             }
         for (const char* t : { "textures", ".calypso" }) if (fs::is_directory(root / t, ec)) tex += rsx_live_draw_add_textures(text_of(root / t).c_str());      /* .calypso: what the launcher made of PNGs */
         const bool bal = fs::is_regular_file(root / "balance.csv", ec); if (bal) s_balance.push_back(text_of(root / "balance.csv"));
-        any |= files || tex || bal;
         fprintf(stderr, "[mods] %s: %zu files, %u textures%s%s\n", name.c_str(), files, tex, bal ? ", balance" : "", odd ? "; files with other letters in their names left out" : "");
     }
     fresh_cache(sum);
-    if (any) np_vlan_keep_off();
     if (!s_files.empty()) { s_next = ppu_fs_path_hook; ppu_fs_path_hook = on_path; }
     fflush(stderr);
 }

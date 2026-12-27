@@ -160,7 +160,7 @@ def main():
     need = {m.decode().lower() for f in glob.glob(os.path.join(ENG, '*.exe')) + glob.glob(os.path.join(ENG, 'calypso_*.dll')) for m in re.findall(rb'(?i)(?<![\w.])((?:msvcp|vcruntime|concrt)140\w*\.dll)(?=\0)', open(f, 'rb').read())}      # what our programs really ask for: a PC without Visual C++ has none of it
     for f in sorted(need | {'vcruntime140.dll'}): put(os.path.join(crt[-1], f), os.path.join(ENG, f))
     ev = os.path.join(MAIN, 'tools', 'realesrgan'); evil_hd(ev); tree(ev, os.path.join(ENG, 'evilhd', 'realesrgan'), lambda r: r.endswith(('.exe', '.dll')) or r.startswith('models/'))
-    for f in glob.glob(os.path.join(ENG, '*.exe')) + glob.glob(os.path.join(ENG, 'evilhd', '*.exe')) + glob.glob(os.path.join(a.launcher or t('launcher/publish'), 'Calypso.exe')):      # a player called Юрий or 太郎: every program of ours takes paths as UTF-8 (twistedmetal/src/calypso_utf8.manifest)
+    for f in glob.glob(os.path.join(ENG, '*.exe')) + glob.glob(os.path.join(ENG, 'evilhd', '*.exe')) + glob.glob(os.path.join(a.launcher or t('launcher/publish'), 'CalypsoModdable.exe')):      # a player called Юрий or 太郎: every program of ours takes paths as UTF-8 (twistedmetal/src/calypso_utf8.manifest)
         if b'activeCodePage' not in open(f, 'rb').read(): sys.exit('make_release: %s has no UTF-8 manifest: it opens nothing in a folder with foreign letters' % os.path.basename(f))
     # ---- the kit: our own part
     for f in scripts(): put(f, os.path.join(SRC, *os.path.relpath(f, T).replace('\\', '/').split('/')))
@@ -177,8 +177,8 @@ def main():
     put(os.path.join(a.llvm, 'bin', 'clang-cl.exe'), os.path.join(KIT, 'clang', 'clang-cl.exe')); inc = glob.glob(os.path.join(a.llvm, 'lib', 'clang', '*', 'include'))[-1]; tree(inc, os.path.join(KIT, 'clang', 'include'), lambda r: '/' not in r and not re.match(r'(arm|riscv|altivec|vecintrin|hexagon|hvx|opencl|hlsl|cuda|amdgpu|nvptx|gpu|wasm|msa|lsx|lasx|lasx|s390|htm|velintrin|sifive|andes|spirv|openacc|bfin|ppc|cet\.|arm64)', r))
     # ---- Calypso itself, licences, the first page
     la = a.launcher or t('launcher/publish')
-    if os.path.isfile(os.path.join(la, 'Calypso.exe')) and 'Calypso (update test)'.encode('utf-16-le') in open(os.path.join(la, 'Calypso.exe'), 'rb').read(): sys.exit('make_release: this launcher is the one of tools/test_update.py')
-    if os.path.isfile(os.path.join(la, 'Calypso.exe')): put(os.path.join(la, 'Calypso.exe'), os.path.join(C, 'Calypso.exe')); tree(os.path.join(la, 'ui'), os.path.join(C, 'ui'))
+    if os.path.isfile(os.path.join(la, 'CalypsoModdable.exe')) and 'Calypso (update test)'.encode('utf-16-le') in open(os.path.join(la, 'CalypsoModdable.exe'), 'rb').read(): sys.exit('make_release: this launcher is the one of tools/test_update.py')
+    if os.path.isfile(os.path.join(la, 'CalypsoModdable.exe')): put(os.path.join(la, 'CalypsoModdable.exe'), os.path.join(C, 'CalypsoModdable.exe')); tree(os.path.join(la, 'ui'), os.path.join(C, 'ui'))
     elif not a.test: sys.exit('make_release: no launcher in %s (dotnet publish)' % la)
     if os.path.isfile(t('input.cfg.example')): put(t('input.cfg.example'), os.path.join(C, 'input.cfg.example'))
     put(t('mods/README.txt'), os.path.join(C, 'mods', 'README.txt'))      # the page MODS points to it

@@ -8,12 +8,12 @@ public static class Paths
 {
     /// <summary>host[:port] of Calypso's own server for online play (server\; on the box since 2026-12-23). "" = there is none: the launcher and the
     /// game's online pages then say so, unless the player names a server in the settings.</summary>
-    public const string OnlineServer = "57.129.104.146";
+    public const string OnlineServer = "";      /* removed: online play uses Steam, not a master server */
 
-    /// <summary>Where new versions of Calypso lie: "https://.../", with update-list.txt and its packs right in it (tools\update_list.py). "" = nothing is asked and nothing is shown.</summary>
-    public const string UpdateServer = "https://github.com/TheEvilMF/Calypso/releases/latest/download/";
-    /// <summary>The public half of the key every version is signed with (tools\update_list.py newkey prints it). "" = no updates. The private half lies nowhere in our folders.</summary>
-    public const string UpdateKey = "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEo8NuBCFj9GMMP6M5O0ECoUlV+lnXbE6H9fdBuAFaeSCcUTBFEnRUo71ctxH7UVa+9doiMzVzNWG+ahE2fp0/og==";
+    /// <summary>Where new versions of Calypso Steam Edition lie: the GitHub releases of Arkada64/Calypso-Steam-Edition, with update-list.txt and its packs right in it (tools\update_list.py). "" = nothing is asked and nothing is shown.</summary>
+    public const string UpdateServer = "https://github.com/Arkada64/Calypso-Steam-Edition/releases/latest/download/";
+    /// <summary>The public half of the key every version of this fork is signed with (tools\update_list.py newkey prints it). "" = no updates. The private half lies nowhere in our folders; the prototype key is ..\calypso-moddable-update-key.pem, beside the fork folder.</summary>
+    public const string UpdateKey = "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE5rOQeJqRTQS737fxog1De9wATiuI2gaTDG8tTkwbDkbcJPMOIHreXcrWjJBeKpNEl+SD18fAUXDBfrwJus5xaA==";
 
     static string? root, designs;
 

@@ -28,6 +28,7 @@ if defined CALYPSO_RUSTC set "RUSTC=%~dp0..\tmrs\tools\maker\target\release\make
 cd /d "%~dp0..\tmrs"
 cargo build --release -p %TM_PKG% -j %TM_J% --config "%TM_PGO_CFG%" || exit /b 1
 set "CALYPSO_MAKER="
+set "RUSTC="
 if /i not "%TM_PKG%"=="tm_ppu" exit /b 0
 rem TM_RUST_ONLY: the game code alone (the C side is built by pgo_c.bat then)
 if defined TM_RUST_ONLY exit /b 0
@@ -36,5 +37,5 @@ rem the C/C++ code generation (as tools\pgo_c.bat): AVX2/FMA/BMI, no a*b+c fusin
 rem as written), /Z7 line tables and /DEBUG for tools\lineprof.py; with the profile when there is one (merged_c.profdata
 rem first: a C-side-only retraining). EBOOT 1.06 (CMake's TM_EBOOT_VER default).
 set "ARCH=-mavx2 -mfma -mbmi -mbmi2 -mlzcnt -mmovbe /clang:-ffp-contract=off"
-cmake -S . -B build-rust -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang-cl -DCMAKE_CXX_COMPILER=clang-cl -DTM_LINK_SPU_JOBS=ON "-DCMAKE_C_FLAGS=/DWIN32 /D_WINDOWS /Z7 %ARCH%" "-DCMAKE_CXX_FLAGS=/DWIN32 /D_WINDOWS /EHsc /Z7 %ARCH%" "-DCMAKE_EXE_LINKER_FLAGS=/machine:x64 /DEBUG /OPT:REF /OPT:ICF" "-DTM_RUST_PPU_LIB=%~dp0..\tmrs\target\release\tm_ppu.lib" "-DCMAKE_PROJECT_INCLUDE=%~dp0pgo_use.cmake" || exit /b 1
+cmake -S . -B build-rust -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang-cl -DCMAKE_CXX_COMPILER=clang-cl -DTM_LINK_SPU_JOBS=ON "-DCMAKE_C_FLAGS=/DWIN32 /D_WINDOWS /Z7 %ARCH%" "-DCMAKE_CXX_FLAGS=/DWIN32 /D_WINDOWS /EHsc /Z7 %ARCH%" "-DCMAKE_EXE_LINKER_FLAGS=/machine:x64 /DEBUG /OPT:REF /OPT:ICF" "-DTM_RUST_PPU_LIB=%~dp0..\tmrs\target\release\tm_ppu.lib" "-DCMAKE_PROJECT_INCLUDE=%~dp0pgo_use.cmake" "-DCALYPSO_STEAM_SDK=ON" || exit /b 1
 cmake --build build-rust -j 8 || exit /b 1

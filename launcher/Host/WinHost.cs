@@ -22,8 +22,8 @@ public sealed class WinHost
     public const string UiOrigin = "https://" + UiHost + "/";
     public const string DiscOrigin = "https://" + DiscHost + "/";
     public const int DesignWidth = 1600, DesignHeight = 1000;
-    const string ClassName = "CalypsoLauncher";
-    const string Title = "Calypso";
+    const string ClassName = "CalypsoModdableLauncher";
+    const string Title = "Calypso Moddable";
 
     /// <summary>A message from the page (its JSON, as WebMessageAsJson gives it), on the window's thread.</summary>
     public event Action<string>? Message;

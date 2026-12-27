@@ -13,7 +13,7 @@
   <PropertyGroup>
     <TargetFramework>net10.0-windows</TargetFramework>
     <OutputType>WinExe</OutputType>
-    <AssemblyName>Calypso</AssemblyName>
+    <AssemblyName>CalypsoModdable</AssemblyName>
     <RootNamespace>Calypso</RootNamespace>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
@@ -22,8 +22,8 @@
     <Version>1.1.6</Version>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <!-- the name Windows shows for the exe (taskbar button, Task Manager), not its file name -->
-    <AssemblyTitle>Calypso</AssemblyTitle>
-    <Product>Calypso</Product>
+    <AssemblyTitle>Calypso Moddable</AssemblyTitle>
+    <Product>Calypso Moddable</Product>
     <!-- the one that tools\test_update.py builds (it takes its address and its key from the environment): make_release.py takes no program of this name -->
     <AssemblyTitle Condition="'$(UpdateTest)' == '1'">Calypso (update test)</AssemblyTitle>
     <DefineConstants Condition="'$(UpdateTest)' == '1'">$(DefineConstants);UPDATE_TEST</DefineConstants>

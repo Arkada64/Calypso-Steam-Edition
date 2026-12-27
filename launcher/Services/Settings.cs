@@ -81,7 +81,9 @@ public sealed class Settings
         // "Playing Calypso" in the player's own Discord while the game runs (DiscordStatus.cs)
         new("discordStatus", VKind.Bool, true),
         new("playerName", VKind.Name, ""),
-        new("onlineServer", VKind.Host, ""),
+        // room password: rooms this player opens are locked with it, and locked rooms need the same word to join
+        new("roomPassword", VKind.Text, ""),
+        // Steam P2P test backend (PS3_NET_STEAM=1, Spacewar 480): wired, needs a build with the Steamworks SDK
         // paint jobs of the other players in a match: "none" = they drive in factory paint
         new("designsOfOthers", VKind.Choice, "all", Choices: new[] { "all", "none" }),
         // the rooms this player opens: filled up to this many cars with computer drivers (0 = none)
@@ -213,8 +215,8 @@ public sealed class Settings
     public bool Discord => (bool)Value("discordStatus")!;
     /// <summary>The name other players see: 3 to 15 letters, digits, - and _.</summary>
     public string PlayerName => (string)Value("playerName")!;
-    /// <summary>host[:port] of the server to play on ("" = <see cref="Paths.OnlineServer"/>).</summary>
-    public string OnlineServer => (string)Value("onlineServer")!;
+    /// <summary>Password of the online room this player opens ("" = open room). Locked rooms need the same password to join.</summary>
+    public string RoomPassword => (string)Value("roomPassword")!;
     /// <summary>"all" or "none": the paint jobs of other players online.</summary>
     public string DesignsOfOthers => (string)Value("designsOfOthers")!;
     /// <summary>Online rooms this player opens are filled up to this many cars with computer drivers; 0 = none.</summary>

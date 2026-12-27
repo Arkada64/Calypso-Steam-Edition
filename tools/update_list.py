@@ -26,7 +26,7 @@ def ours(p):
     """UpdateList.Ours, the same rules: what an update may touch"""
     parts = p.split('/')
     if not p or len(p) > 200 or not NAME.match(p) or any(n[-1] in '. ' or n[0] == ' ' or DEVICE.match(n) for n in parts): return False
-    return parts[0] in ('engine', 'ui', 'licenses', 'balance') or p == 'mods/README.txt' if len(parts) > 1 else p == 'Calypso.exe' or p.endswith(('.txt', '.example'))
+    return parts[0] in ('engine', 'ui', 'licenses', 'balance') or p == 'mods/README.txt' if len(parts) > 1 else p == 'CalypsoModdable.exe' or p.endswith(('.txt', '.example'))
 
 def sha(p):
     with open(p, 'rb') as f: return hashlib.file_digest(f, 'sha256').hexdigest()

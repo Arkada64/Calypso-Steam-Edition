@@ -171,7 +171,7 @@ const setupState = () => (S.state && S.state.setup) || {};
 /* a Windows path that may wrap at its backslashes (never inside a folder name) */
 const pathHtml = p => esc(p).replace(/\\/g, '\\<wbr>');
 const evil = () => (S.state && S.state.evilHd) || {};
-const noServer = () => !!S.state && !S.state.onlineServer && !S.settings.onlineServer;      // online play has no address yet
+const noServer = () => false;      // online play uses Steam, not a master server
 const isPlayer = () => !!(S.state && S.state.setup && S.state.setup.player);               // a player's Calypso (PlayerSetup.cs), not the project's folder
 const rootPath = () => (S.state && S.state.root) || 'the Calypso folder';
 const local = { get: k => { try { return localStorage.getItem('calypso.' + k); } catch { return null; } },
@@ -646,7 +646,7 @@ const PAGES = {
     ...(Mods.list || []).map(m => ({ type: 'choice', mod: m.id, label: m.name, options: onOff, get: () => m.on, set: v => Mods.set(m, v), note: () => Mods.what(m),
       help: () => ({ t: m.name, img: m.picture ? DISC_BASE + 'mods/' + encodeURIComponent(m.id) : '',
         p: [[m.author && 'By ' + m.author, m.version && 'version ' + m.version].filter(Boolean).join(', '), m.text, 'Changes: ' + Mods.what(m) + '.'].filter(Boolean),
-        note: 'Mods are for playing offline: no online play while one is on.' }) })),
+        note: 'Online play needs everybody in the room to have the same mods.' }) })),
     { type: 'text', html: () => 'No mods yet. Put a mod\u2019s folder, or its .zip, into the mods folder.', hidden: () => !Mods.list || Mods.list.length > 0 },
   ] },
   ...PicturePages,                  /* hdr, graphics, effects: options_picture.js */
@@ -686,18 +686,8 @@ const PAGES = {
       wrong: x => x.length < 3 && 'Your name needs at least 3 letters or numbers.',
       help: () => ({ t: 'Your name', p: ['What other players see: 3 to 15 letters, numbers, - and _.'], note: `${sign('a')}: type a new one on the keyboard, ${sign('a')} again: keep it. ${sign('b')}: leave it as it was.` }) },
     { type: 'head', label: 'Online play' },
-    { type: 'info', label: 'Online play', hidden: () => !noServer(), value: () => 'Not open yet',
-      help: () => ({ t: 'Online play', p: ['Calypso\u2019s online server is not open yet. An update of Calypso brings it.', 'Playing alone and in split screen works.'] }) },
-    { type: 'choice', key: 'online', optional: true, label: 'Online play', options: onOff, hidden: () => noServer() || Mods.on() > 0,
-      help: () => ({ t: 'Online play', p: ['Multi-player in the game\u2019s menu finds the players of Calypso, wherever they are. Nothing to open or set on your router.', 'Everybody needs the newest Calypso. You add bots in the game, when you set up a match.'], note: 'Mods are for playing offline.' }) },
-    { type: 'info', label: 'Online play', hidden: () => noServer() || !('online' in S.settings) || !Mods.on(), value: () => 'Off, a mod is on',
-      help: () => ({ t: 'Online play', p: ['Mods are for playing offline. Turn yours off on the Mods page to play online.'] }) },
-    { type: 'choice', key: 'voiceChat', optional: true, label: 'Voice chat', options: [['push', 'Push to talk'], ['open', 'Always open'], ['off', 'Off']],      // the same rows as in the game: PC Settings, Voice
-      help: () => ({ t: 'Voice chat', p: [{ push: 'The others hear you only while you hold T, or Back (Create, Select) on the controller. Before you press it the first time in a room, your microphone is not even opened.',
-        open: 'The others hear you whenever you speak. Your microphone is open as long as you are in a room or an online match. The talk key switches it off and on.',
-        off: 'You hear nobody, nobody hears you, and your microphone is never opened.' }[S.settings.voiceChat] || ''], note: 'The Controls page changes the key and the button. Another microphone: in the game, PC Settings, Voice.' }) },
-    { type: 'range', key: 'voiceVolume', optional: true, label: 'Voices', min: 0, max: 200, step: 25, fmt: x => Math.round(x) + '%', hidden: () => S.settings.voiceChat === 'off',
-      help: () => ({ t: 'Voices', p: ['How loud you hear the other players.'] }) },
+    { type: 'choice', key: 'online', optional: true, label: 'Online play', options: onOff, hidden: () => noServer(),
+      help: () => ({ t: 'Online play', p: ['Multi-player in the game\u2019s menu finds the players of Calypso through Steam. Start Steam and sign in first.', 'You add bots in the game, when you set up a match.'], note: 'Everybody in a room needs the same mods.' }) },
     { type: 'choice', key: 'designsOfOthers', optional: true, label: 'Other players\u2019 designs', options: [['all', 'Everyone'], ['none', 'Nobody']],      // paint shop (the same switch as in the game: PC Options, Game)
       help: () => ({ t: 'Other players\u2019 designs', p: ['Paint jobs other players made themselves. Nobody: their cars wear the game\u2019s own paint.'], note: 'To hide just one player\u2019s: pause the match.' }) },
     { type: 'choice', key: 'discordStatus', optional: true, label: 'Show on Discord', options: onOff,
@@ -705,9 +695,8 @@ const PAGES = {
     { type: 'choice', key: 'balance', optional: true, label: 'Balance', options: [['console', 'As on the PS3'], ['official', 'Last official'], ['shipped', 'As shipped']],      // the same row as in the game: PC Options, Game
       help: () => ({ t: 'Balance', p: ['Damage, health and recharge of Roadkill, Crimson Fury, Reaper, Axel, Death Warrant and Darkside.', { console: 'As on the PS3: offline the numbers on the disc, in your online rooms the last ones known from Sony\u2019s servers.',
         official: 'Last official: the last numbers known from Sony\u2019s servers, offline too.', shipped: 'As shipped: the numbers on the disc, in the online rooms you open too.' }[S.settings.balance] || ''], note: 'In an online room the host\u2019s choice counts for everybody.' }) },
-    { type: 'edit', key: 'onlineServer', optional: true, label: 'Server', max: 200, ok: /[A-Za-z0-9.:-]/, only: 'An address has letters, numbers, dots, - and : only.', empty: () => S.state && S.state.onlineServer ? 'Calypso\u2019s own' : 'None',
-      hidden: () => !(S.state && S.state.onlineServer) && !S.settings.onlineServer && !(S.edit && S.edit.row.key === 'onlineServer'),      // (nothing to say while there is no server)
-      help: () => ({ t: 'Server', p: ['Empty: Calypso\u2019s own server. Another one can be named here.'] }) },
+    { type: 'edit', key: 'roomPassword', optional: true, label: 'Room password', max: 31, ok: /[\x20-\x7E]/, only: 'A password has letters, numbers and signs only.', empty: () => 'None',
+      help: () => ({ t: 'Room password', p: ['The room you open is locked with this password.', 'To join a locked room, type its password here first.', 'Empty: your room is open.'], note: 'The room list marks a locked game with a lock. Ask the host for the password.' }) },
   ] },
 };
 const CATS = [['display', 'Display'], ['hdr', 'HDR'], ['graphics', 'Graphics'], ['effects', 'Effects'], ['hud', 'HUD'], ['evilhd', 'Evil HD'], ['audio', 'Audio'], ['music', 'Music'], ['online', 'Online'], ['mods', 'Mods']];

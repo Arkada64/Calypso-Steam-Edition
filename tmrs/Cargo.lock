@@ -739,6 +739,363 @@ dependencies = [
 ]
 
 [[package]]
+name = "ppu_104"
+version = "0.1.0"
+dependencies = [
+ "ppu_rt",
+]
+
+[[package]]
+name = "ppu_105"
+version = "0.1.0"
+dependencies = [
+ "ppu_rt",
+]
+
+[[package]]
+name = "ppu_106"
+version = "0.1.0"
+dependencies = [
+ "ppu_rt",
+]
+
+[[package]]
+name = "ppu_107"
+version = "0.1.0"
+dependencies = [
+ "ppu_rt",
+]
+
+[[package]]
+name = "ppu_108"
+version = "0.1.0"
+dependencies = [
+ "ppu_rt",
+]
+
+[[package]]
+name = "ppu_109"
+version = "0.1.0"
+dependencies = [
+ "ppu_rt",
+]
+
+[[package]]
+name = "ppu_110"
+version = "0.1.0"
+dependencies = [
+ "ppu_rt",
+]
+
+[[package]]
+name = "ppu_111"
+version = "0.1.0"
+dependencies = [
+ "ppu_rt",
+]
+
+[[package]]
+name = "ppu_112"
+version = "0.1.0"
+dependencies = [
+ "ppu_rt",
+]
+
+[[package]]
+name = "ppu_113"
+version = "0.1.0"
+dependencies = [
+ "ppu_rt",
+]
+
+[[package]]
+name = "ppu_114"
+version = "0.1.0"
+dependencies = [
+ "ppu_rt",
+]
+
+[[package]]
+name = "ppu_115"
+version = "0.1.0"
+dependencies = [
+ "ppu_rt",
+]
+
+[[package]]
+name = "ppu_116"
+version = "0.1.0"
+dependencies = [
+ "ppu_rt",
+]
+
+[[package]]
+name = "ppu_117"
+version = "0.1.0"
+dependencies = [
+ "ppu_rt",
+]
+
+[[package]]
+name = "ppu_118"
+version = "0.1.0"
+dependencies = [
+ "ppu_rt",
+]
+
+[[package]]
+name = "ppu_119"
+version = "0.1.0"
+dependencies = [
+ "ppu_rt",
+]
+
+[[package]]
+name = "ppu_120"
+version = "0.1.0"
+dependencies = [
+ "ppu_rt",
+]
+
+[[package]]
+name = "ppu_121"
+version = "0.1.0"
+dependencies = [
+ "ppu_rt",
+]
+
+[[package]]
+name = "ppu_122"
+version = "0.1.0"
+dependencies = [
+ "ppu_rt",
+]
+
+[[package]]
+name = "ppu_123"
+version = "0.1.0"
+dependencies = [
+ "ppu_rt",
+]
+
+[[package]]
+name = "ppu_124"
+version = "0.1.0"
+dependencies = [
+ "ppu_rt",
+]
+
+[[package]]
+name = "ppu_125"
+version = "0.1.0"
+dependencies = [
+ "ppu_rt",
+]
+
+[[package]]
+name = "ppu_126"
+version = "0.1.0"
+dependencies = [
+ "ppu_rt",
+]
+
+[[package]]
+name = "ppu_127"
+version = "0.1.0"
+dependencies = [
+ "ppu_rt",
+]
+
+[[package]]
+name = "ppu_128"
+version = "0.1.0"
+dependencies = [
+ "ppu_rt",
+]
+
+[[package]]
+name = "ppu_129"
+version = "0.1.0"
+dependencies = [
+ "ppu_rt",
+]
+
+[[package]]
+name = "ppu_130"
+version = "0.1.0"
+dependencies = [
+ "ppu_rt",
+]
+
+[[package]]
+name = "ppu_131"
+version = "0.1.0"
+dependencies = [
+ "ppu_rt",
+]
+
+[[package]]
+name = "ppu_132"
+version = "0.1.0"
+dependencies = [
+ "ppu_rt",
+]
+
+[[package]]
+name = "ppu_133"
+version = "0.1.0"
+dependencies = [
+ "ppu_rt",
+]
+
+[[package]]
+name = "ppu_134"
+version = "0.1.0"
+dependencies = [
+ "ppu_rt",
+]
+
+[[package]]
+name = "ppu_135"
+version = "0.1.0"
+dependencies = [
+ "ppu_rt",
+]
+
+[[package]]
+name = "ppu_136"
+version = "0.1.0"
+dependencies = [
+ "ppu_rt",
+]
+
+[[package]]
+name = "ppu_137"
+version = "0.1.0"
+dependencies = [
+ "ppu_rt",
+]
+
+[[package]]
+name = "ppu_138"
+version = "0.1.0"
+dependencies = [
+ "ppu_rt",
+]
+
+[[package]]
+name = "ppu_139"
+version = "0.1.0"
+dependencies = [
+ "ppu_rt",
+]
+
+[[package]]
+name = "ppu_140"
+version = "0.1.0"
+dependencies = [
+ "ppu_rt",
+]
+
+[[package]]
+name = "ppu_141"
+version = "0.1.0"
+dependencies = [
+ "ppu_rt",
+]
+
+[[package]]
+name = "ppu_142"
+version = "0.1.0"
+dependencies = [
+ "ppu_rt",
+]
+
+[[package]]
+name = "ppu_143"
+version = "0.1.0"
+dependencies = [
+ "ppu_rt",
+]
+
+[[package]]
+name = "ppu_144"
+version = "0.1.0"
+dependencies = [
+ "ppu_rt",
+]
+
+[[package]]
+name = "ppu_145"
+version = "0.1.0"
+dependencies = [
+ "ppu_rt",
+]
+
+[[package]]
+name = "ppu_146"
+version = "0.1.0"
+dependencies = [
+ "ppu_rt",
+]
+
+[[package]]
+name = "ppu_147"
+version = "0.1.0"
+dependencies = [
+ "ppu_rt",
+]
+
+[[package]]
+name = "ppu_148"
+version = "0.1.0"
+dependencies = [
+ "ppu_rt",
+]
+
+[[package]]
+name = "ppu_149"
+version = "0.1.0"
+dependencies = [
+ "ppu_rt",
+]
+
+[[package]]
+name = "ppu_150"
+version = "0.1.0"
+dependencies = [
+ "ppu_rt",
+]
+
+[[package]]
+name = "ppu_151"
+version = "0.1.0"
+dependencies = [
+ "ppu_rt",
+]
+
+[[package]]
+name = "ppu_152"
+version = "0.1.0"
+dependencies = [
+ "ppu_rt",
+]
+
+[[package]]
+name = "ppu_153"
+version = "0.1.0"
+dependencies = [
+ "ppu_rt",
+]
+
+[[package]]
+name = "ppu_154"
+version = "0.1.0"
+dependencies = [
+ "ppu_rt",
+]
+
+[[package]]
 name = "ppu_rt"
 version = "0.1.0"
 
@@ -861,6 +1218,57 @@ dependencies = [
  "ppu_101",
  "ppu_102",
  "ppu_103",
+ "ppu_104",
+ "ppu_105",
+ "ppu_106",
+ "ppu_107",
+ "ppu_108",
+ "ppu_109",
+ "ppu_110",
+ "ppu_111",
+ "ppu_112",
+ "ppu_113",
+ "ppu_114",
+ "ppu_115",
+ "ppu_116",
+ "ppu_117",
+ "ppu_118",
+ "ppu_119",
+ "ppu_120",
+ "ppu_121",
+ "ppu_122",
+ "ppu_123",
+ "ppu_124",
+ "ppu_125",
+ "ppu_126",
+ "ppu_127",
+ "ppu_128",
+ "ppu_129",
+ "ppu_130",
+ "ppu_131",
+ "ppu_132",
+ "ppu_133",
+ "ppu_134",
+ "ppu_135",
+ "ppu_136",
+ "ppu_137",
+ "ppu_138",
+ "ppu_139",
+ "ppu_140",
+ "ppu_141",
+ "ppu_142",
+ "ppu_143",
+ "ppu_144",
+ "ppu_145",
+ "ppu_146",
+ "ppu_147",
+ "ppu_148",
+ "ppu_149",
+ "ppu_150",
+ "ppu_151",
+ "ppu_152",
+ "ppu_153",
+ "ppu_154",
  "ppu_rt",
  "tm_native",
 ]

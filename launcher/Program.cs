@@ -34,7 +34,7 @@ static class Program
 #if UPDATE_TEST
     public const string OneName = @"Local\Calypso.Launcher.Test";      // (a Calypso of the player may be open)
 #else
-    public const string OneName = @"Local\Calypso.Launcher";
+    public const string OneName = @"Local\Calypso.Moddable.Launcher";
 #endif
 
     [STAThread]

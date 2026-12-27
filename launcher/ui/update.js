@@ -60,7 +60,7 @@ function deed(a) {
 
 /* before a start with online play on: the server lets only the newest version in. true: he is asked, the start waits for his answer */
 async function gate() {
-  const own = S.settings.onlineServer || (S.state && S.state.onlineServer); if (!Upd.u || !S.settings.online || !own || Mods.on() || Upd.offline) return false;
+  if (!Upd.u || !S.settings.online || Upd.offline) return false;
   if (Upd.u.phase === 'none') { S.launching = true; render(); try { Upd.u = camelize(await Bridge.call('update.check', { wait: 3000 })); } catch (e) { } S.launching = false; render(); }
   if (!Upd.u || !['new', 'failed'].includes(Upd.u.phase)) return false;
   ask(`${v()} is here`, 'Playing online needs it. Everything else works without it.' + (Upd.u.anew ? ' ' + ANEW : ''), [['Update now', now], ['Play without it', () => { Upd.offline = true; play(); }]]);

@@ -44,9 +44,8 @@ To make one
       CRAZY8_INITIAL_HEALTH, crazy8 - SpecialRegenTime ..
 
 Online
-  Mods are for playing offline. While one is on, online
-  play is off: everybody in a match plays the same game.
-  Turn your mods off to play online. Evil HD is part of
-  Calypso and works online.
+  Mods work online too, but everybody in a room needs
+  the same mods: they change the game for the whole
+  match. Evil HD is part of Calypso and works online.
 
 Please share only your own work, not the game's files.

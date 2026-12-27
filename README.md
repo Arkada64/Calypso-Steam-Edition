@@ -1,3 +1,8 @@
+<!-- Calypso Steam Edition: see STEAM_EDITION.md for changes from the regular fork, current state and licence notes. -->
+<p align="center"><b>Calypso Steam Edition is an early, alternative version of Calypso.</b><br>
+It is a separate build with Steam online play and mods. It is not the normal Calypso.<br>
+It is early work: expect bugs and changes. See <a href="STEAM_EDITION.md">STEAM_EDITION.md</a> for what it changes.</p>
+
 <a name="top"></a>
 <h3 align="center"><a href="https://discord.gg/VAktdU92Bt">Join us on Discord: discord.gg/VAktdU92Bt</a></h3>
 
@@ -16,8 +21,7 @@
 <p align="center"><b>Calypso turns your own PS3 disc of <i>Twisted Metal</i> (2012) into a PC game,<br>for Windows, Linux and the Steam Deck.</b><br>No console, no emulator.</p>
 
 <p align="center">
-  <a href="https://github.com/TheEvilMF/Calypso/releases/latest/download/Calypso-Setup.exe"><img src="art/button-windows.webp" width="380" alt="Get Calypso for Windows. Free, for Windows 10 and 11."></a>
-  <a href="https://github.com/TheEvilMF/Calypso/releases/latest/download/Calypso-x86_64.AppImage"><img src="art/button-linux.webp" width="380" alt="Get Calypso for Linux. Free, for the PC and the Steam Deck."></a>
+  <a href="https://github.com/Arkada64/Calypso-Steam-Edition/releases/latest"><img src="art/button-download.webp" width="520" alt="Download Calypso Steam Edition, an early alternative build. Free, for Windows 10 and 11."></a>
 </p>
 
 <p align="center">How to install it: <a href="#windows"><b>Windows</b></a> &nbsp;·&nbsp; <a href="#linux"><b>Linux and Steam Deck</b></a></p>
@@ -183,7 +187,7 @@ The Linux version is still young. We could only try it without a real graphics c
 - Your own music: a folder with your songs, Spotify or any other player. Only the game's songs go quiet. On Linux the folder does not work yet
 - Move the HUD and change its size
 - A display for fps, 1 % lows, processor, graphics card and memory
-- Mods for playing offline: put them in the folder `mods`, the `README.txt` in there tells how (songs only in the game's own format, `.xvag`)
+- Mods: put them in the folder `mods`, the `README.txt` in there tells how (songs only in the game's own format, `.xvag`). Online, everybody in a room needs the same mods
 
 > [!NOTE]
 > Calypso was made on a PC with an NVIDIA card, and people play it on AMD cards, too. A few of them get the message that the graphics card stopped responding. We have not found the cause yet. Calypso plays it safer on AMD cards, and after such a stop it starts in a careful mode by itself, which can be slower. To go back to full speed, close Calypso and delete the file `careful.txt` in the folder `cache`, `shaders` where Calypso is installed. If it happens to you, please [tell us](https://github.com/TheEvilMF/Calypso/issues) and add your logs.
@@ -221,7 +225,7 @@ The Linux version is still young. We could only try it without a real graphics c
 
 **Calypso is made by fans.** It has nothing to do with Sony Interactive Entertainment or Eat Sleep Play, and they do not support it. *Twisted Metal* and its characters belong to their owners.
 
-**Our own part is free** under the [MIT licence](LICENSE). The parts of others keep their own licences.
+**Calypso Steam Edition and Calypso's own part are free** under the [MIT licence](LICENSE), copyright 2026 Calypso contributors. The Steam backend, AI changes and other fork changes use the same MIT licence. The parts of others keep their own licences. See [CREDITS.md](CREDITS.md) and [STEAM_EDITION.md](STEAM_EDITION.md).
 
 **Thanks to** Ned Heller (sp00nznet) and everybody who worked on [ps3recomp](https://github.com/sp00nznet/ps3recomp) and [twistedmetal](https://github.com/sp00nznet/twistedmetal), on which Calypso stands, and to Simon SAR, who built another PC port of the game and shared the work with us. Everybody else, and every licence, is in [CREDITS.md](CREDITS.md).
 

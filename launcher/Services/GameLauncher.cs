@@ -33,7 +33,7 @@ public static class GameLauncher
         "LD_ANISO", "LD_TM_AO", "LD_TM_MBLUR", "LD_TM_SOFT", "LD_TM_GLOW", "LD_HDR_DARK", "LD_HDR_MIDDLE", "LD_HDR_HIGHLIGHTS", "LD_HDR_COLOR",
         "PS3_REFRESH", "PS3_REFRESH_KEPT", "PS3_WINDOW", "TM_PC_TOOL", "TM_UPDATES",
         "TM_HUD", "TM_PERF", "TM_PERF_CORNER", "TM_PERF_KEY",
-        "PS3_NET_ONLINE", "PS3_NET_LAN", "PS3_NP_ONLINE_ID", "TM_NET_BOTS", "TM_DESIGNS_OF_OTHERS",
+        "PS3_NET_ONLINE", "PS3_NET_LAN", "PS3_NET_STEAM", "TM_ROOM_PASSWORD", "PS3_NP_ONLINE_ID", "TM_NET_BOTS", "TM_DESIGNS_OF_OTHERS",
     };
 
     static readonly object gate = new();
@@ -174,10 +174,11 @@ public static class GameLauncher
         if (s.Balance != "console") env["TM_BALANCE"] = s.Balance;
         Mods.AddTo(env);                                                      // TM_MODS, TM_MODS_DIR: the mods that are on
         // online play: the title's LAN mode over the players' network (server\, ps3recomp\libs\network\np_vlan.h)
+        // online play: the title's LAN mode over Steam networking (np_steam_sdk.cpp). No master server.
         if (s.PlayerName.Length > 0) env["PS3_NP_ONLINE_ID"] = s.PlayerName;
-        var server = s.OnlineServer.Length > 0 ? s.OnlineServer : Paths.OnlineServer;
-        if (Updater.On) env["TM_UPDATES"] = "1";                              // "too old for online play": then the game says that Calypso updates itself
-        if (s.Online) { env["PS3_NET_ONLINE"] = "1"; env["PS3_NET_LAN"] = server.Length > 0 ? server : "none"; }      // none: the game's online pages open and say that there is no server yet
+        if (Updater.On) env["TM_UPDATES"] = "1";
+        if (s.Online) { env["PS3_NET_ONLINE"] = "1"; env["PS3_NET_LAN"] = "none"; env["PS3_NET_STEAM"] = "1"; }
+        if (s.Online && s.RoomPassword.Length > 0) env["TM_ROOM_PASSWORD"] = s.RoomPassword;
         if (s.DesignsOfOthers == "none") env["TM_DESIGNS_OF_OTHERS"] = "none";
         return env;
     }

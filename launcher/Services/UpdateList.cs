@@ -12,7 +12,7 @@ public sealed class UpdateList
 {
     public const string Mark = "CALYPSO-UPDATE-1";
     /// <summary>The launcher itself. On Linux it lies in engine/, and its list says so: neither takes the other's.</summary>
-    public static string Launcher => Os.Linux ? "engine/linux/calypso" : "Calypso.exe";
+    public static string Launcher => Os.Linux ? "engine/linux/calypso" : "CalypsoModdable.exe";
     static string Product => Os.Linux ? "Calypso-Linux" : "Calypso";
     public required string Version; public required string Id; public required string[] News;
     public required SortedDictionary<string, (long Bytes, string Sha)> Files;

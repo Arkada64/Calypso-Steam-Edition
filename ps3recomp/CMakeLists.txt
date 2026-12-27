@@ -20,6 +20,11 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 # Options
 # ---------------------------------------------------------------------------
 option(PS3RECOMP_BUILD_TESTS "Build unit tests" OFF)
+# Calypso Moddable: the Steam P2P backend (np_steam_sdk.cpp) needs the Steamworks SDK headers.
+# Drop the SDK's public folder (the one with steam/steam_api.h) at sdk/steamworks, or pass
+# -DCALYPSO_STEAM_SDK=ON -DCALYPSO_STEAM_SDK_DIR=<folder>. Without it np_steam.c is the stub.
+option(CALYPSO_STEAM_SDK "Build the Steam P2P backend with the Steamworks SDK headers" OFF)
+set(CALYPSO_STEAM_SDK_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../sdk/steamworks" CACHE PATH "folder that holds steam/steam_api.h")
 
 # cellFiber switches host contexts with Windows fibers on Windows and the
 # ucontext routines everywhere else. Apple arm64 has a third, opt-in option: a
@@ -126,6 +131,10 @@ else()
     list(APPEND HLE_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/third_party/at3_stub/at3_stub.c")
 endif()
 
+if(CALYPSO_STEAM_SDK)
+    list(APPEND HLE_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/libs/network/np_steam_sdk.cpp")
+endif()
+
 # Runtime core (syscalls, PPU, SPU, memory)
 file(GLOB_RECURSE RUNTIME_SOURCES
     "runtime/*.c"
@@ -163,6 +172,30 @@ endif()
 target_include_directories(ps3recomp_runtime PUBLIC
     "${CMAKE_CURRENT_SOURCE_DIR}/include"
 )
+if(CALYPSO_STEAM_SDK)
+    if(NOT EXISTS "${CALYPSO_STEAM_SDK_DIR}/steam/steam_api.h")
+        message(FATAL_ERROR "CALYPSO_STEAM_SDK: no steam/steam_api.h in ${CALYPSO_STEAM_SDK_DIR}")
+    endif()
+    target_include_directories(ps3recomp_runtime PRIVATE "${CALYPSO_STEAM_SDK_DIR}")
+    target_compile_definitions(ps3recomp_runtime PRIVATE NP_STEAM_SDK=1)
+    # The game exe must import steam_api64.dll: pass the SDK import library on to whoever links the runtime.
+    foreach(_cand
+        "${CALYPSO_STEAM_SDK_DIR}/steam_api64.lib"
+        "${CALYPSO_STEAM_SDK_DIR}/../redistributable_bin/win64/steam_api64.lib"
+        "${CALYPSO_STEAM_SDK_DIR}/../lib/win64/steam_api64.lib"
+        "${CALYPSO_STEAM_SDK_DIR}/lib/steam_api64.lib")
+        if(EXISTS "${_cand}" AND NOT CALYPSO_STEAM_LIB)
+            set(CALYPSO_STEAM_LIB "${_cand}" CACHE FILEPATH "Steamworks import library (steam_api64.lib)")
+        endif()
+    endforeach()
+    if(CALYPSO_STEAM_LIB)
+        target_link_libraries(ps3recomp_runtime INTERFACE "${CALYPSO_STEAM_LIB}")
+        message(STATUS "  Steam lib:    ${CALYPSO_STEAM_LIB}")
+    else()
+        message(WARNING "CALYPSO_STEAM_SDK: steam_api64.lib not found near ${CALYPSO_STEAM_SDK_DIR}; pass -DCALYPSO_STEAM_LIB=<path> or the game link will fail")
+    endif()
+    message(STATUS "  Steam:        P2P backend enabled (Steamworks SDK in ${CALYPSO_STEAM_SDK_DIR})")
+endif()
 
 # HLE modules include their own headers
 target_include_directories(ps3recomp_runtime PRIVATE

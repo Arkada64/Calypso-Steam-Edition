@@ -19,6 +19,7 @@
  * and what is marked so below; it is held for thinking only: datagrams and lines for the log go into the holder's box_t and leave after it.
  */
 #include "np_vlan.h"
+#include "np_steam.h"
 #include "np_path.h"
 #include "np_pcid.h"
 #include "np_portmap.h"
@@ -161,9 +162,10 @@ static void lobbies(const uint8_t* b, uint32_t len)
     if (b[0]) { memcpy(s_there[0], s_there[1], sizeof s_there[0]); s_nthere[0] = s_nthere[1]; s_nthere[1] = 0; if (s_trust == NP_NEVER) s_trust = 0; } let_go(&x);
     if (b[0]) { InterlockedCompareExchange(&s_want, 0, 2); InterlockedIncrement(&s_lists); }
 }
-uint32_t np_vlan_lists(void) { return (uint32_t)s_lists; }
+uint32_t np_vlan_lists(void) { if (np_steam_active()) return np_steam_lists(); return (uint32_t)s_lists; }
 int np_vlan_listed(const uint8_t ip[4])
 {
+    if (np_steam_active()) return np_steam_listed(ip);
     if (s_state != NP_VLAN_JOINED || !ip || ip[0] != 10 || ip[1] != 77) return -1;
     BOX(x, , 1, 64, 600); hold(&x); const uint16_t a = (uint16_t)g16(ip + 2); int r = s_trust == NP_NEVER ? -1 : 0; for (int i = 0; i < s_nthere[0] && !r; i++) r = s_there[0][i] == a; if (!r && clock_us() < s_trust) r = -1; let_go(&x); return r;
 }
@@ -515,9 +517,10 @@ static int start(const char* server)
     HANDLE h = CreateThread(NULL, 0, net, NULL, 0, NULL); if (h) CloseHandle(h);
     h = CreateThread(NULL, 0, keep, NULL, 0, NULL); if (h) CloseHandle(h); return 1;
 }
-void np_vlan_keep_off(void) { s_off = 1; InterlockedExchange(&s_state, NP_VLAN_OFF); }
+void np_vlan_keep_off(void) { if (np_steam_active()) { np_steam_keep_off(); return; } s_off = 1; InterlockedExchange(&s_state, NP_VLAN_OFF); }
 int np_vlan_on(void)
 {
+    if (np_steam_active()) return np_steam_on();
     static INIT_ONCE once = INIT_ONCE_STATIC_INIT; static int on; BOOL pending;
     if (InitOnceBeginInitialize(&once, 0, &pending, NULL) && pending) {
         const char* e = getenv("PS3_NET_LAN");
@@ -527,7 +530,7 @@ int np_vlan_on(void)
     return on;
 }
 /* While players are connected nothing about the server matters to the title: not that it is away, nor that it wants a newer version by now. */
-int np_vlan_state(void) { const LONG s = s_state; return s != NP_VLAN_OFF && s != NP_VLAN_NOT_YET && s_up ? NP_VLAN_JOINED : (int)s; }
+int np_vlan_state(void) { if (np_steam_active()) return np_steam_state(); const LONG s = s_state; return s != NP_VLAN_OFF && s != NP_VLAN_NOT_YET && s_up ? NP_VLAN_JOINED : (int)s; }
 int np_vlan_ban(char* why, uint32_t size, uint32_t* left)
 {
     if (why && size) *why = 0;
@@ -541,13 +544,15 @@ int np_vlan_ban(char* why, uint32_t size, uint32_t* left)
 }
 void np_vlan_ip(uint8_t ip[4], int wait_ms)
 {
+    if (np_steam_active()) { np_steam_ip(ip, wait_ms); return; }
     static const uint8_t none[4] = { 10, 77, 254, 1 };
     for (const ULONGLONG t = GetTickCount64(); !s_have_ip && s_state == NP_VLAN_CONNECTING && GetTickCount64() - t < (ULONGLONG)wait_ms;) Sleep(10);
     const LONG a = s_have_ip; memcpy(ip, a ? (const void*)&a : none, 4);
 }
-void np_vlan_handlers(np_vlan_packet_fn packet) { s_packet = packet; }
+void np_vlan_handlers(np_vlan_packet_fn packet) { if (np_steam_active()) { np_steam_handlers(packet); return; } s_packet = packet; }
 void np_vlan_stop(void)
 {
+    if (np_steam_active()) { np_steam_stop(); return; }
     if (!s_started || InterlockedExchange(&s_over, 1)) return;
     BOX(x, , 32, 4096, 2048); hold(&x); np_net_bye(&s_np, clock_us()); let_go(&x); np_portmap_stop();
 }
@@ -566,6 +571,7 @@ static int answer(const void* data, uint32_t len)
 }
 int np_vlan_send(const uint8_t ip[4], const uint16_t from[2], const uint16_t to[2], const void* data, uint32_t len)
 {
+    if (np_steam_active()) return np_steam_send(ip, from, to, data, len);
     if (!s_started || s_over || len > NP_DATA_MAX) return 0;
     if ((ip[0] & ip[1] & ip[2] & ip[3]) == 255 || (ip[0] == 10 && ip[1] == 77 && ip[3] == 255)) return cry(from, to, data, len);
     if (!s_have_ip || ip[0] != 10 || ip[1] != 77) return 0;      /* the title looks for a router (239.255.255.250), an address of the real network */
@@ -573,25 +579,30 @@ int np_vlan_send(const uint8_t ip[4], const uint16_t from[2], const uint16_t to[
     const uint16_t port[4] = { from[0], from[1], to[0], to[1] }; BOX(x, , 2, NP_WIRE_MAX + 64, 1024);
     hold(&x); const int r = np_net_send(&s_np, clock_us(), (uint16_t)g16(ip + 2), port, data, len); let_go(&x); return r;
 }
-void np_vlan_side_handler(np_vlan_side_fn fn) { s_side = fn; }
+void np_vlan_side_handler(np_vlan_side_fn fn) { if (np_steam_active()) { np_steam_side_handler(fn); return; } s_side = fn; }
 void np_vlan_voice_handler(np_vlan_side_fn fn) { s_voice = fn; }
+
 int np_vlan_side(const uint8_t ip[4], const void* data, uint32_t len)
 {
+    if (np_steam_active()) return np_steam_side(ip, data, len);
     if (!s_have_ip || s_over || ip[0] != 10 || ip[1] != 77 || len > 1200) return 0;
     BOX(x, , 1, NP_WIRE_MAX + 64, 600); hold(&x); const int r = np_net_side(&s_np, clock_us(), (uint16_t)g16(ip + 2), data, len); let_go(&x); return r;
 }
 void np_vlan_look(const uint8_t ip[4])
 {
+    if (np_steam_active()) { np_steam_look(ip); return; }
     if (!s_have_ip || s_over || !ip || ip[0] != 10 || ip[1] != 77) return;
     BOX(x, , 1, 64, 600); hold(&x); np_net_look(&s_np, clock_us(), (uint16_t)g16(ip + 2)); let_go(&x);
 }
 void np_vlan_set_host(const uint8_t ip[4])
 {
+    if (np_steam_active()) { np_steam_set_host(ip); return; }
     if (!s_started || s_over) return;
     InterlockedExchange(&s_told, 1); BOX(x, , 4, 4096, 2048); hold(&x); const uint16_t was = s_np.host; np_net_host(&s_np, clock_us(), ip && ip[0] == 10 && ip[1] == 77 ? (uint16_t)g16(ip + 2) : 0); x.ctl |= s_np.host != was; let_go(&x);
 }
 int np_vlan_quality(const uint8_t ip[4], np_vlan_quality_t* q)
 {
+    if (np_steam_active()) return np_steam_quality(ip, q);
     np_quality r; int known = 0; memset(q, 0, sizeof *q); q->bars = q->rtt_ms = q->jitter_ms = -1; if (!s_have_ip || ip[0] != 10 || ip[1] != 77) return 0;
     BOX(x, , 1, 64, 600); hold(&x); known = np_net_quality(&s_np, clock_us(), (uint16_t)g16(ip + 2), &r); let_go(&x);
     if (known) { q->state = r.state; q->bars = r.bars; q->rtt_ms = r.rtt_us < 0 ? -1 : (r.rtt_us + 500) / 1000; q->jitter_ms = r.jitter_us < 0 ? -1 : (r.jitter_us + 500) / 1000; q->loss_pm = r.loss_pm; }
